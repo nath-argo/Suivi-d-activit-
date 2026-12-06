@@ -1,0 +1,89 @@
+package com.nathargo.suivi.data.profile
+
+import android.content.Context
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.nathargo.suivi.domain.model.Profile
+import com.nathargo.suivi.domain.model.Sex
+import com.nathargo.suivi.log.SuiviLog
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import java.io.IOException
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private val Context.profileDataStore by preferencesDataStore(name = "profil")
+
+/**
+ * Profil utilisateur persisté (V0, CDC §3.3). Le % de masse grasse est optionnel :
+ * absent ⇒ composition ignorée silencieusement dans les formules (CDC §3.2).
+ */
+@Singleton
+class ProfileRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
+) {
+    private object Keys {
+        val weight = doublePreferencesKey("poids_kg")
+        val height = doublePreferencesKey("taille_cm")
+        val age = intPreferencesKey("age_ans")
+        val sex = stringPreferencesKey("sexe")
+        val bodyFat = doublePreferencesKey("masse_grasse_pct")
+    }
+
+    val profile: Flow<Profile?> = context.profileDataStore.data
+        .catch { throwable ->
+            if (throwable is IOException) {
+                SuiviLog.e(TAG, "lecture DataStore profil impossible, valeur vide retournée", throwable)
+                emit(emptyPreferences())
+            } else {
+                throw throwable
+            }
+        }
+        .map { prefs ->
+            val weight = prefs[Keys.weight]
+            val height = prefs[Keys.height]
+            val age = prefs[Keys.age]
+            val sex = prefs[Keys.sex]
+            if (weight == null || height == null || age == null || sex == null) {
+                null
+            } else {
+                runCatching {
+                    Profile(
+                        weightKg = weight,
+                        heightCm = height,
+                        ageYears = age,
+                        sex = Sex.valueOf(sex),
+                        bodyFatPercent = prefs[Keys.bodyFat],
+                    )
+                }.onFailure {
+                    SuiviLog.e(TAG, "profil persisté invalide, ignoré", it)
+                }.getOrNull()
+            }
+        }
+
+    suspend fun save(profile: Profile) {
+        try {
+            context.profileDataStore.edit { prefs ->
+                prefs[Keys.weight] = profile.weightKg
+                prefs[Keys.height] = profile.heightCm
+                prefs[Keys.age] = profile.ageYears
+                prefs[Keys.sex] = profile.sex.name
+                profile.bodyFatPercent?.let { prefs[Keys.bodyFat] = it } ?: prefs.remove(Keys.bodyFat)
+            }
+            SuiviLog.i(TAG, "profil enregistré (poids=${profile.weightKg} kg, MG=${profile.bodyFatPercent ?: "non renseigné"})")
+        } catch (io: IOException) {
+            SuiviLog.e(TAG, "échec d'enregistrement du profil", io)
+            throw io
+        }
+    }
+
+    private companion object {
+        const val TAG = "ProfileRepo"
+    }
+}
