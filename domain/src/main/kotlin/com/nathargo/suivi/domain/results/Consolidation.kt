@@ -87,6 +87,17 @@ object Consolidation {
             hasData = day != null || sessions.isNotEmpty(),
         )
     }
+
+    /**
+     * Jour en cours : BMR lissé par demi-heure (1/48 du jour par créneau écoulé).
+     * Les pas, la distance et les calories d'activité sont des compteurs réels
+     * déjà partiels — seul le BMR est proraté. Les jours passés gardent le BMR
+     * complet (règle C6).
+     */
+    fun prorateBmrToDayProgress(result: DailyResult, minuteOfDay: Int): DailyResult =
+        result.copy(
+            bmrKcal = com.nathargo.suivi.domain.calories.Bmr.elapsedKcal(result.bmrKcal, minuteOfDay),
+        )
 }
 
 /** Lecture d'un résultat consolidé par métrique (graphiques, tuiles, stats). */

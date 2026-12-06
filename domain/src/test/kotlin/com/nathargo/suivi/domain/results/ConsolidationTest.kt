@@ -113,4 +113,16 @@ class ConsolidationTest {
         assertEquals(250.0, StatMetric.CALORIES_ACTIVE_NET.valueOf(result), 1e-9)
         assertEquals(330.0, StatMetric.CALORIES_ACTIVE_GROSS.valueOf(result), 1e-9)
     }
+
+    @Test
+    fun `C6 - bmr prorate par demi-heure sur le jour en cours`() {
+        val result = Consolidation.consolidate(
+            day(bmr = 2000.0, net = 150.0, steps = 4000),
+            emptyList(),
+        )
+        val prorated = Consolidation.prorateBmrToDayProgress(result, minuteOfDay = 12 * 60)
+        assertEquals(1000.0, prorated.bmrKcal, 1e-9)
+        assertEquals(result.netKcal, prorated.netKcal, 1e-9)
+        assertEquals(result.steps, prorated.steps)
+    }
 }

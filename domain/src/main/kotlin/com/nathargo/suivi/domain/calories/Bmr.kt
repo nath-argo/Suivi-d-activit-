@@ -41,6 +41,18 @@ object Bmr {
     /** BMR horaire, utilisé pour soustraire le métabolisme de base des calories d'activité. */
     fun hourly(profile: Profile): Double = daily(profile) / 24.0
 
+    /**
+     * BMR consommé depuis minuit, lissé sur 24 h : 1/48 du jour par créneau
+     * de 30 min écoulé. À 12 h, la moitié du BMR journalier est comptée.
+     */
+    fun elapsedKcal(dailyKcal: Double, minuteOfDay: Int): Double {
+        require(minuteOfDay in 0..1440) { "minute du jour invalide : $minuteOfDay" }
+        return dailyKcal * completedHalfHours(minuteOfDay) / 48.0
+    }
+
     /** Arrondi d'affichage : kcal/jour entier. */
     fun roundedDaily(profile: Profile): Int = daily(profile).roundToInt()
 }
+
+/** Nombre de créneaux de 30 min écoulés depuis minuit (0 → 48). */
+fun completedHalfHours(minuteOfDay: Int): Int = (minuteOfDay / 30).coerceIn(0, 48)

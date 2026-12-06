@@ -65,4 +65,27 @@ class BmrTest {
             Profile(80.0, 180.0, 40, Sex.MALE, bodyFatPercent = 1.0)
         }
     }
+
+    @Test
+    fun `bmr ecoule nul a minuit`() {
+        assertEquals(0.0, Bmr.elapsedKcal(2000.0, 0), 1e-9)
+    }
+
+    @Test
+    fun `bmr ecoule complet a minuit suivant`() {
+        assertEquals(2000.0, Bmr.elapsedKcal(2000.0, 1440), 1e-9)
+    }
+
+    @Test
+    fun `bmr ecoule moitie a midi`() {
+        assertEquals(1000.0, Bmr.elapsedKcal(2000.0, 12 * 60), 1e-9)
+    }
+
+    @Test
+    fun `bmr ecoule par creneau de demi-heure`() {
+        assertEquals(0.0, Bmr.elapsedKcal(2000.0, 29), 1e-9)
+        assertEquals(2000.0 / 48, Bmr.elapsedKcal(2000.0, 30), 1e-9)
+        assertEquals(2000.0 / 48, Bmr.elapsedKcal(2000.0, 59), 1e-9)
+        assertEquals(2000.0 * 2 / 48, Bmr.elapsedKcal(2000.0, 60), 1e-9)
+    }
 }
