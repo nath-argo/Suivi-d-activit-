@@ -4,62 +4,114 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nathargo.suivi.data.healthconnect.HealthConnectRepository
 import com.nathargo.suivi.data.profile.ProfileRepository
-import com.nathargo.suivi.data.stats.DailyStatsRepository
+import com.nathargo.suivi.data.results.DailyResultsRepository
 import com.nathargo.suivi.data.steps.DailyStepsRepository
 import com.nathargo.suivi.data.steps.StepSensorState
-import com.nathargo.suivi.domain.history.DailyStats
+import com.nathargo.suivi.data.sync.ActivitySessionRepository
+import com.nathargo.suivi.data.sync.SyncManager
+import com.nathargo.suivi.data.sync.SyncManager.SyncState
+import com.nathargo.suivi.domain.activity.SportDays
+import com.nathargo.suivi.domain.results.DailyResult
 import com.nathargo.suivi.domain.model.Profile
 import com.nathargo.suivi.log.SuiviLog
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.DayOfWeek
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import javax.inject.Inject
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import javax.inject.Inject
 
 data class HealthConnectState(
     val available: Boolean = false,
     val permissionsGranted: Boolean = false,
-    val importing: Boolean = false,
-    val importedDays: Int? = null,
     val error: String? = null,
 )
 
 data class HomeUiState(
     val profile: Profile? = null,
-    val todayStats: DailyStats? = null,
+    val todayResult: DailyResult? = null,
     val sensorState: StepSensorState = StepSensorState.Unavailable,
     val healthConnect: HealthConnectState = HealthConnectState(),
+    /** Jours de sport (hors marche / randonnée) de la semaine en cours, lundi → dimanche. */
+    val sportDays: Int = 0,
+    val sportDayLabels: List<String> = emptyList(),
 )
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val profileRepository: ProfileRepository,
-    dailyStatsRepository: DailyStatsRepository,
+    dailyResultsRepository: DailyResultsRepository,
     dailyStepsRepository: DailyStepsRepository,
-    private val statsRepository: DailyStatsRepository,
+    private val activitySessionRepository: ActivitySessionRepository,
     private val healthConnectRepository: HealthConnectRepository,
+    private val syncManager: SyncManager,
 ) : ViewModel() {
-
-    private val healthConnect = MutableStateFlow(HealthConnectState())
 
     val healthConnectPermissions: Set<String> = healthConnectRepository.requiredPermissions
 
+    val syncState: StateFlow<SyncState> = syncManager.state
+
+    private val healthConnect = MutableStateFlow(HealthConnectState())
+
+    /** Ancre du lundi de la semaine courante, recalculée chaque jour (minuit passé). */
+    private val mondayAnchor = flow {
+        while (true) {
+            val today = LocalDate.now()
+            emit(today.with(DayOfWeek.MONDAY))
+            val nextDayStart = today.plusDays(1).atStartOfDay(ZoneId.systemDefault())
+            val millis = Duration.between(ZonedDateTime.now(ZoneId.systemDefault()), nextDayStart)
+                .toMillis()
+                .coerceIn(60_000L, 24L * 60 * 60 * 1000)
+            delay(millis)
+        }
+    }
+
+    private val weekSessions = mondayAnchor.flatMapLatest { monday ->
+        activitySessionRepository.observeBetweenDays(monday, monday.plusDays(6))
+    }
+
     val uiState: StateFlow<HomeUiState> = combine(
-        dailyStatsRepository.observeDay(LocalDate.now()),
+        dailyResultsRepository.observeDay(LocalDate.now()),
         profileRepository.profile,
         dailyStepsRepository.observe(),
         healthConnect,
-    ) { todayStats, profile, stepsState, hc ->
+        weekSessions,
+    ) { todayResult, profile, stepsState, hc, sessions ->
+        val sessionDays = sessions.map { session ->
+            SportDays.SessionDay(
+                date = Instant.ofEpochMilli(session.startMillis)
+                    .atZone(ZoneId.systemDefault()).toLocalDate(),
+                type = activitySessionRepository.typeOf(session),
+            )
+        }
+        val dayFormatter = DateTimeFormatter.ofPattern("EEE d", Locale.FRANCE)
         HomeUiState(
             profile = profile,
-            todayStats = todayStats.firstOrNull(),
+            todayResult = todayResult,
             sensorState = stepsState.sensorState,
             healthConnect = hc,
+            sportDays = SportDays.count(sessionDays),
+            sportDayLabels = sessionDays
+                .filter { it.type.isSport }
+                .map { it.date }
+                .distinct()
+                .sorted()
+                .map(dayFormatter::format),
         )
     }.stateIn(
         scope = viewModelScope,
@@ -71,13 +123,20 @@ class HomeViewModel @Inject constructor(
         refreshHealthConnectState()
     }
 
+    fun syncNow() {
+        viewModelScope.launch {
+            runCatching { syncManager.syncNow() }
+                .onFailure { SuiviLog.e(TAG, "synchro manuelle impossible", it) }
+        }
+    }
+
     fun refreshHealthConnectState() {
         viewModelScope.launch {
             val available = healthConnectRepository.isAvailable()
             val granted = if (available) healthConnectRepository.hasAllPermissions() else false
             healthConnect.update { it.copy(available = available, permissionsGranted = granted) }
             if (available && granted) {
-                refreshTodayFromHealthConnect()
+                syncNow()
             }
         }
     }
@@ -93,45 +152,8 @@ class HomeViewModel @Inject constructor(
                 return@launch
             }
             healthConnect.update { it.copy(permissionsGranted = true, error = null) }
-            importHistory(days = 30)
+            syncNow()
         }
-    }
-
-    fun importHistory(days: Int = 30) {
-        viewModelScope.launch {
-            healthConnect.update { it.copy(importing = true, error = null, importedDays = null) }
-            runCatching { statsRepository.importHealthConnectHistory(days) }
-                .onSuccess { imported ->
-                    healthConnect.update { it.copy(importing = false, importedDays = imported) }
-                    prefillProfileFromHealthConnect()
-                    refreshTodayFromHealthConnect()
-                }
-                .onFailure { error ->
-                    SuiviLog.e(TAG, "échec d'import Health Connect", error)
-                    healthConnect.update { it.copy(importing = false, error = error.message) }
-                }
-        }
-    }
-
-    /** Pré-remplit poids / taille / masse grasse depuis Health Connect si absents du profil. */
-    private suspend fun prefillProfileFromHealthConnect() {
-        val measurements = healthConnectRepository.readLatestBodyMeasurements() ?: return
-        profileRepository.prefillFromHealthConnect(
-            weightKg = measurements.weightKg,
-            heightCm = measurements.heightCm,
-            bodyFatPercent = measurements.bodyFatPercent,
-        )
-    }
-
-    /**
-     * Si le podomètre du téléphone est inaccessible (capteur absent ou permission
-     * refusée), le jour courant est récupéré depuis Health Connect (les autres apps
-     * comme Google Fit y écrivent leurs pas). Jamais d'écrasement d'une ligne
-     * téléphone déjà alimentée (CDC §0 : idempotent, provenance conservée).
-     */
-    private suspend fun refreshTodayFromHealthConnect() {
-        runCatching { statsRepository.refreshTodayFromHealthConnect() }
-            .onFailure { SuiviLog.e(TAG, "récupération du jour via Health Connect impossible", it) }
     }
 
     private companion object {

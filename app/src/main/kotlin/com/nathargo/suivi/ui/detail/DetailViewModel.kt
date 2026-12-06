@@ -3,32 +3,86 @@ package com.nathargo.suivi.ui.detail
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.nathargo.suivi.data.stats.DailyStatsRepository
-import com.nathargo.suivi.domain.history.DailyStats
+import com.nathargo.suivi.data.db.ActivitySessionEntity
+import com.nathargo.suivi.data.healthconnect.HealthConnectRepository
+import com.nathargo.suivi.data.results.DailyResultsRepository
+import com.nathargo.suivi.data.sync.ActivitySessionRepository
+import com.nathargo.suivi.domain.activity.ActivityType
+import com.nathargo.suivi.domain.history.CalendarGrid
 import com.nathargo.suivi.domain.history.Period
 import com.nathargo.suivi.domain.history.StatMetric
 import com.nathargo.suivi.domain.history.StatsAggregation
+import com.nathargo.suivi.domain.history.Timeline
+import com.nathargo.suivi.domain.history.TimedValue
+import com.nathargo.suivi.domain.results.Consolidation
+import com.nathargo.suivi.domain.results.DailyResult
+import com.nathargo.suivi.domain.results.valueOf
+import com.nathargo.suivi.domain.steps.StepLaps
+import com.nathargo.suivi.log.SuiviLog
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import javax.inject.Inject
+import kotlinx.coroutines.flow.update
+
+/** Ligne de total sous un graphique semaine / mois / année. */
+data class DayRow(
+    val label: String,
+    val valueText: String,
+    val hasData: Boolean,
+    /** Drill-down : date à ouvrir (jour) ou 1er du mois (année). */
+    val drillDate: LocalDate,
+)
+
+/** Session / segment affiché sous la vue Jour (calories ou distance). */
+data class SessionRow(
+    val sessionId: String?,
+    val label: String,
+    val type: ActivityType,
+    val timeRangeText: String,
+    val valueText: String,
+    val steps: Int,
+    val avgSpeedKmh: Double,
+    val origin: String,
+)
+
+/** Contenu spécifique à la vue Jour : barres horaires + laps + sessions. */
+data class DayDetail(
+    val hourly: List<Timeline.SlotBucket>,
+    val hourlyNote: String?,
+    val laps: List<StepLaps.Lap>,
+    val sessions: List<SessionRow>,
+    val phoneWalkText: String?,
+)
 
 data class DetailUiState(
     val metric: StatMetric = StatMetric.STEPS,
     val period: Period = Period.WEEK,
+    val anchor: LocalDate = LocalDate.now(),
     val buckets: List<StatsAggregation.Bucket> = emptyList(),
+    val isHourly: Boolean = false,
     val total: Double = 0.0,
     val averagePerDay: Double = 0.0,
     val rangeLabel: String = "",
     val caloriesBreakdown: CaloriesBreakdown? = null,
     val provenances: Set<String> = emptySet(),
+    val calendarWeeks: List<List<LocalDate?>>? = null,
+    val calendarValues: Map<LocalDate, Double> = emptyMap(),
+    val dayRows: List<DayRow> = emptyList(),
+    val dayDetail: DayDetail? = null,
+    val canPopDrill: Boolean = false,
 )
 
 data class CaloriesBreakdown(
@@ -37,28 +91,74 @@ data class CaloriesBreakdown(
     val activeGrossKcal: Double,
 )
 
+private data class NavState(
+    val period: Period = Period.WEEK,
+    val anchor: LocalDate = LocalDate.now(),
+    val stack: List<Pair<Period, LocalDate>> = emptyList(),
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class DetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
-    dailyStatsRepository: DailyStatsRepository,
+    dailyResultsRepository: DailyResultsRepository,
+    private val activitySessionRepository: ActivitySessionRepository,
+    private val healthConnectRepository: HealthConnectRepository,
 ) : ViewModel() {
 
-    private val metric: StatMetric =
+    val metric: StatMetric =
         runCatching { StatMetric.valueOf(savedStateHandle.get<String>("metric") ?: "STEPS") }
             .getOrDefault(StatMetric.STEPS)
 
-    private val period = MutableStateFlow(Period.WEEK)
+    private val navState = MutableStateFlow(NavState())
 
     fun setPeriod(value: Period) {
-        period.value = value
+        navState.update { it.copy(period = value, stack = emptyList()) }
     }
 
-    private val uiStateFlow = period.flatMapLatest { selected ->
-        val today = LocalDate.now()
-        val range = selected.range(today)
-        dailyStatsRepository.observeRange(range.start, range.endInclusive)
-            .map { stats -> buildState(selected, today, stats) }
+    fun shiftAnchor(direction: Int) {
+        navState.update { it.copy(anchor = it.period.shift(it.anchor, direction)) }
+    }
+
+    fun setAnchor(date: LocalDate) {
+        navState.update { it.copy(anchor = date) }
+    }
+
+    /** Drill-down depuis une barre/ligne : semaine/mois → jour, année → mois. */
+    fun openDrillDown(date: LocalDate) {
+        navState.update { current ->
+            val target = if (current.period == Period.YEAR) Period.MONTH else Period.DAY
+            current.copy(
+                period = target,
+                anchor = date,
+                stack = current.stack + (current.period to current.anchor),
+            )
+        }
+    }
+
+    /** Retour d'un drill-down ; false si la pile est vide (retour navigation). */
+    fun popDrillDown(): Boolean {
+        val current = navState.value
+        val previous = current.stack.lastOrNull() ?: return false
+        navState.update {
+            it.copy(period = previous.first, anchor = previous.second, stack = it.stack.dropLast(1))
+        }
+        return true
+    }
+
+    private val uiStateFlow = navState.flatMapLatest { nav ->
+        val range = nav.period.range(nav.anchor)
+        val resultsFlow = dailyResultsRepository.observeRange(range.start, range.endInclusive)
+        val sessionsFlow = activitySessionRepository.observeBetweenDays(range.start, range.endInclusive)
+        val timelineFlow: kotlinx.coroutines.flow.Flow<HealthConnectRepository.DayTimeline?> =
+            if (nav.period == Period.DAY) {
+                flow { emit(readTimeline(nav.anchor)) }
+            } else {
+                flowOf(null)
+            }
+        combine(resultsFlow, sessionsFlow, timelineFlow) { results, sessions, timeline ->
+            buildState(nav, results, sessions, timeline)
+        }
     }
 
     val uiState: StateFlow<DetailUiState> = uiStateFlow.stateIn(
@@ -67,32 +167,230 @@ class DetailViewModel @Inject constructor(
         initialValue = DetailUiState(metric = metric),
     )
 
-    private fun buildState(periodValue: Period, today: LocalDate, stats: List<DailyStats>): DetailUiState {
-        val buckets = if (periodValue == Period.YEAR) {
-            StatsAggregation.monthlyBuckets(stats, metric, today)
+    private suspend fun readTimeline(date: LocalDate): HealthConnectRepository.DayTimeline? =
+        runCatching { healthConnectRepository.readDayTimeline(date) }
+            .onFailure { SuiviLog.w(TAG, "timeline $date indisponible : ${it.message}") }
+            .getOrNull()
+
+    private fun buildState(
+        nav: NavState,
+        results: List<DailyResult>,
+        sessions: List<ActivitySessionEntity>,
+        timeline: HealthConnectRepository.DayTimeline?,
+    ): DetailUiState {
+        val buckets = if (nav.period == Period.YEAR) {
+            monthlyBuckets(results, nav.anchor)
         } else {
-            StatsAggregation.dailyBuckets(stats, metric, periodValue, today)
+            dailyBuckets(results, nav.period, nav.anchor)
         }
-        val range = periodValue.range(today)
-        val formatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
-        val breakdown = if (metric == StatMetric.CALORIES_TOTAL && stats.isNotEmpty()) {
+        val range = nav.period.range(nav.anchor)
+        val dayFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+        val rangeLabel = when (nav.period) {
+            Period.DAY -> DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE).format(nav.anchor)
+            Period.MONTH -> DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRANCE).format(nav.anchor)
+            Period.YEAR -> "${nav.anchor.year}"
+            else -> "${range.start.format(dayFormatter)} → ${range.endInclusive.format(dayFormatter)}"
+        }
+        val breakdown = if (metric == StatMetric.CALORIES_TOTAL && results.isNotEmpty()) {
             CaloriesBreakdown(
-                bmrKcal = stats.sumOf { it.bmrKcal },
-                activeNetKcal = stats.sumOf { it.netKcal },
-                activeGrossKcal = stats.sumOf { it.grossKcal },
+                bmrKcal = results.sumOf { it.bmrKcal },
+                activeNetKcal = results.sumOf { it.netKcal },
+                activeGrossKcal = results.sumOf { it.grossKcal },
             )
         } else {
             null
         }
+
+        val rowLabelFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRANCE)
+        val monthRowFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRANCE)
+        val dayRows = when (nav.period) {
+            Period.DAY -> emptyList()
+            Period.YEAR -> buckets.map { bucket ->
+                DayRow(
+                    label = monthRowFormatter.format(bucket.anchorDate),
+                    valueText = if (bucket.hasData) formatValue(bucket.value, metric) + " " + metric.unitLabel else "pas de donnée",
+                    hasData = bucket.hasData,
+                    drillDate = bucket.anchorDate,
+                )
+            }
+            else -> buckets.map { bucket ->
+                DayRow(
+                    label = rowLabelFormatter.format(bucket.anchorDate),
+                    valueText = if (bucket.hasData) formatValue(bucket.value, metric) + " " + metric.unitLabel else "pas de donnée",
+                    hasData = bucket.hasData,
+                    drillDate = bucket.anchorDate,
+                )
+            }
+        }
+
+        val calendarWeeks = if (nav.period == Period.MONTH) CalendarGrid.monthGrid(nav.anchor) else null
+        val calendarValues = if (nav.period == Period.MONTH) buckets.associate { it.anchorDate to it.value } else emptyMap()
+
+        val dayDetail = if (nav.period == Period.DAY) {
+            buildDayDetail(nav.anchor, results.firstOrNull(), sessions, timeline)
+        } else {
+            null
+        }
+
         return DetailUiState(
             metric = metric,
-            period = periodValue,
+            period = nav.period,
+            anchor = nav.anchor,
             buckets = buckets,
+            isHourly = nav.period == Period.DAY,
             total = StatsAggregation.total(buckets),
             averagePerDay = StatsAggregation.averagePerDay(buckets),
-            rangeLabel = "${range.start.format(formatter)} → ${range.endInclusive.format(formatter)}",
+            rangeLabel = rangeLabel,
             caloriesBreakdown = breakdown,
-            provenances = stats.map { it.provenance.label }.toSet(),
+            provenances = results.flatMap { it.provenances }.toSet(),
+            calendarWeeks = calendarWeeks,
+            calendarValues = calendarValues,
+            dayRows = dayRows,
+            dayDetail = dayDetail,
+            canPopDrill = nav.stack.isNotEmpty(),
         )
+    }
+
+    /** Barres journalières sur résultats consolidés. */
+    private fun dailyBuckets(
+        results: List<DailyResult>,
+        period: Period,
+        anchor: LocalDate,
+    ): List<StatsAggregation.Bucket> {
+        val byDate = results.associateBy { it.date }
+        return StatsAggregation.daysOf(period, anchor).map { date ->
+            val result = byDate[date]
+            StatsAggregation.Bucket(
+                label = DateTimeFormatter.ofPattern("dd/MM").format(date),
+                value = result?.let { metric.valueOf(it) } ?: 0.0,
+                days = 1,
+                hasData = result?.hasData == true,
+                anchorDate = date,
+            )
+        }
+    }
+
+    /** Barres mensuelles (année civile) sur résultats consolidés. */
+    private fun monthlyBuckets(results: List<DailyResult>, anchor: LocalDate): List<StatsAggregation.Bucket> {
+        val byDate = results.associateBy { it.date }
+        return (1..12).map { month ->
+            val first = LocalDate.of(anchor.year, month, 1)
+            val end = first.plusMonths(1).minusDays(1)
+            val present = StatsAggregation.daysBetween(first, end).mapNotNull { byDate[it] }
+            StatsAggregation.Bucket(
+                label = DateTimeFormatter.ofPattern("MM/yyyy").format(first),
+                value = present.sumOf { metric.valueOf(it) },
+                days = end.dayOfMonth,
+                hasData = present.isNotEmpty(),
+                anchorDate = first,
+            )
+        }
+    }
+
+    /** Vue Jour : barres horaires, laps de pas, sessions (calories / distance). */
+    private fun buildDayDetail(
+        date: LocalDate,
+        dayResult: DailyResult?,
+        sessions: List<ActivitySessionEntity>,
+        timeline: HealthConnectRepository.DayTimeline?,
+    ): DayDetail {
+        val zone = ZoneId.systemDefault()
+        val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
+
+        fun timeText(startMillis: Long, endMillis: Long): String {
+            val start = Instant.ofEpochMilli(startMillis).atZone(zone)
+            val end = Instant.ofEpochMilli(endMillis).atZone(zone)
+            return if (start.toLocalDate() == end.toLocalDate()) {
+                "${timeFormatter.format(start)} → ${timeFormatter.format(end)}"
+            } else {
+                "${timeFormatter.format(start)} → ${timeFormatter.format(end)} (+1 j)"
+            }
+        }
+
+        fun toTimed(spans: List<HealthConnectRepository.SpanRaw>) = spans.map {
+            TimedValue(it.startMillis, it.endMillis, it.value, it.dataOrigin)
+        }
+
+        val calorieSpans = timeline?.totalCalorieSpans.orEmpty().ifEmpty { timeline?.activeCalorieSpans.orEmpty() }
+        val hourlyRecords = when (metric) {
+            StatMetric.STEPS -> toTimed(timeline?.stepSpans.orEmpty())
+            StatMetric.DISTANCE_KM -> toTimed(timeline?.distanceSpans.orEmpty())
+            else -> toTimed(calorieSpans)
+        }
+        val slots = Timeline.timeBuckets(hourlyRecords, date, zone, slotMinutes = 30)
+        val hourlyNote = if (metric != StatMetric.STEPS && metric != StatMetric.DISTANCE_KM &&
+            timeline?.totalCalorieSpans.isNullOrEmpty() && calorieSpans.isNotEmpty()
+        ) {
+            "Répartition horaire des calories actives (total non publié pour ce jour)."
+        } else {
+            null
+        }
+
+        val laps = StepLaps.usefulLaps(toTimed(timeline?.stepSpans.orEmpty()))
+
+        val sessionRows = sessions
+            .filter { entity ->
+                when (metric) {
+                    StatMetric.DISTANCE_KM -> entity.distanceKm > 0.0
+                    StatMetric.CALORIES_TOTAL,
+                    StatMetric.CALORIES_ACTIVE_NET,
+                    StatMetric.CALORIES_ACTIVE_GROSS,
+                    -> entity.totalKcal > 0.0 || entity.activeKcal > 0.0
+                    else -> false
+                }
+            }
+            .map { entity ->
+                val type = runCatching { ActivityType.valueOf(entity.typeName) }.getOrDefault(ActivityType.OTHER)
+                val value = when (metric) {
+                    StatMetric.DISTANCE_KM -> entity.distanceKm
+                    StatMetric.CALORIES_ACTIVE_NET, StatMetric.CALORIES_ACTIVE_GROSS -> entity.activeKcal
+                    else -> if (entity.totalKcal > 0.0) entity.totalKcal else entity.activeKcal
+                }
+                SessionRow(
+                    sessionId = entity.id,
+                    label = entity.title.takeIf { it.isNotBlank() } ?: type.label,
+                    type = type,
+                    timeRangeText = timeText(entity.startMillis, entity.endMillis),
+                    valueText = formatValue(value, metric) + " " + metric.unitLabel,
+                    steps = entity.steps,
+                    avgSpeedKmh = entity.avgSpeedKmh,
+                    origin = entity.dataOrigin,
+                )
+            }
+            .sortedBy { it.timeRangeText }
+
+        val phoneWalkText = dayResult
+            ?.takeIf { it.walkingSteps > 0 || (it.netKcal > 0.0 && it.sportKcal < it.netKcal) }
+            ?.let { day ->
+                val walkingNet = day.netKcal - day.sportKcal
+                when (metric) {
+                    StatMetric.CALORIES_TOTAL,
+                    StatMetric.CALORIES_ACTIVE_NET,
+                    StatMetric.CALORIES_ACTIVE_GROSS,
+                    -> "Journée · hors sessions : %.0f kcal nettes · %,d pas (marche) · ${day.provenanceLabel}".format(
+                        Locale.FRANCE,
+                        walkingNet.coerceAtLeast(0.0),
+                        day.walkingSteps,
+                    )
+                    StatMetric.DISTANCE_KM ->
+                        "Journée · hors sessions : %,d pas (marche) · ${day.provenanceLabel}".format(
+                            Locale.FRANCE,
+                            day.walkingSteps,
+                        )
+                    else -> null
+                }
+            }
+
+        return DayDetail(
+            hourly = slots,
+            hourlyNote = hourlyNote,
+            laps = laps,
+            sessions = sessionRows,
+            phoneWalkText = phoneWalkText,
+        )
+    }
+
+    private companion object {
+        const val TAG = "DetailVM"
     }
 }

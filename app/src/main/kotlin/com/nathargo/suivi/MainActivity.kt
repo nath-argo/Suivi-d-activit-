@@ -1,14 +1,22 @@
 package com.nathargo.suivi
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.DirectionsRun
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -27,18 +35,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.nathargo.suivi.log.SuiviLog
+import com.nathargo.suivi.ui.activity.ActivityDetailScreen
+import com.nathargo.suivi.ui.chrome.ChromeViewModel
 import com.nathargo.suivi.ui.detail.DetailScreen
 import com.nathargo.suivi.ui.home.HomeScreen
 import com.nathargo.suivi.ui.profile.ProfileScreen
+import com.nathargo.suivi.ui.sync.SyncScreen
 import com.nathargo.suivi.ui.theme.SuiviTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -57,11 +71,14 @@ class MainActivity : ComponentActivity() {
 }
 
 private object Destinations {
-    const val HOME = "accueil"
+    const val HOME = "activites"
     const val PROFILE = "profil"
     const val DETAIL = "detail/{metric}"
+    const val ACTIVITY = "activity/{sessionId}"
+    const val SYNC = "synchro"
 
     fun detail(metric: String) = "detail/$metric"
+    fun activity(sessionId: String) = "activity/$sessionId"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,6 +87,10 @@ fun SuiviApp() {
     val navController = rememberNavController()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val chromeViewModel: ChromeViewModel = hiltViewModel()
+    val syncState by chromeViewModel.syncState.collectAsStateWithLifecycle()
+
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val currentMetric = backStackEntry?.arguments?.getString("metric")
@@ -83,24 +104,71 @@ fun SuiviApp() {
         }
     }
 
+    val openHome: () -> Unit = {
+        scope.launch { drawerState.close() }
+        navController.navigate(Destinations.HOME) {
+            popUpTo(0) { inclusive = true }
+            launchSingleTop = true
+        }
+    }
+
+    val title = when (currentRoute) {
+        Destinations.HOME -> "Activités"
+        Destinations.PROFILE -> "Profil"
+        Destinations.SYNC -> "Synchronisation"
+        Destinations.ACTIVITY -> "Détail d'activité"
+        Destinations.DETAIL -> "Historique"
+        else -> "Suivi d'activité"
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            HistoryDrawer(
+            AppDrawer(
                 currentRoute = currentRoute,
                 currentMetric = currentMetric,
                 onClose = { scope.launch { drawerState.close() } },
                 onNavigate = navigate,
+                onOpenHealthConnectSettings = {
+                    scope.launch { drawerState.close() }
+                    openHealthConnectSettings(context)
+                },
             )
         },
     ) {
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("Suivi d'activité") },
+                    title = { Text(title) },
                     navigationIcon = {
+                        if (currentRoute == Destinations.HOME) {
+                            Row {
+                                IconButton(
+                                    onClick = { chromeViewModel.syncNow() },
+                                    enabled = !syncState.running,
+                                ) {
+                                    if (syncState.running) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.padding(4.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Icon(Icons.Filled.Sync, contentDescription = "Synchroniser maintenant")
+                                    }
+                                }
+                                IconButton(onClick = { navigate(Destinations.SYNC) }) {
+                                    Icon(Icons.Filled.History, contentDescription = "Historique de synchronisation")
+                                }
+                            }
+                        } else {
+                            IconButton(onClick = { navController.popBackStack() }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour")
+                            }
+                        }
+                    },
+                    actions = {
                         IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                            Icon(Icons.Filled.Menu, contentDescription = "Menu")
+                            Icon(Icons.Filled.Menu, contentDescription = "Menu et paramètres")
                         }
                     },
                 )
@@ -109,9 +177,9 @@ fun SuiviApp() {
                 NavigationBar {
                     NavigationBarItem(
                         selected = currentRoute == Destinations.HOME,
-                        onClick = { navigate(Destinations.HOME) },
+                        onClick = openHome,
                         icon = { Icon(Icons.Filled.Home, contentDescription = null) },
-                        label = { Text("Accueil") },
+                        label = { Text("Activités") },
                     )
                     NavigationBarItem(
                         selected = currentRoute == Destinations.PROFILE,
@@ -129,8 +197,8 @@ fun SuiviApp() {
             ) {
                 composable(Destinations.HOME) {
                     HomeScreen(
-                        onOpenDetail = { metric -> navController.navigate(Destinations.detail(metric)) },
-                        onOpenProfile = { navController.navigate(Destinations.PROFILE) },
+                        onOpenDetail = { metric -> navigate(Destinations.detail(metric)) },
+                        onOpenProfile = { navigate(Destinations.PROFILE) },
                     )
                 }
                 composable(Destinations.PROFILE) {
@@ -140,40 +208,102 @@ fun SuiviApp() {
                     route = Destinations.DETAIL,
                     arguments = listOf(navArgument("metric") { type = NavType.StringType }),
                 ) {
-                    DetailScreen(onBack = { navController.popBackStack() })
+                    DetailScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenActivity = { sessionId -> navigate(Destinations.activity(sessionId)) },
+                    )
+                }
+                composable(
+                    route = Destinations.ACTIVITY,
+                    arguments = listOf(navArgument("sessionId") { type = NavType.StringType }),
+                ) {
+                    ActivityDetailScreen()
+                }
+                composable(Destinations.SYNC) {
+                    SyncScreen(
+                        onOpenActivity = { sessionId -> navigate(Destinations.activity(sessionId)) },
+                    )
                 }
             }
         }
     }
 }
 
-/** Menu latéral : historique pas / distance / calories, profil. */
+/** Actions d'ouverture des réglages Health Connect, par ordre de préférence. */
+private val healthConnectSettingsActions = listOf(
+    "android.health.connect.action.HEALTH_HOME_SETTINGS",
+    "android.settings.HEALTH_HOME_SETTINGS",
+)
+
+/** Ouverture des réglages Health Connect (premier intent qui répond). */
+private fun openHealthConnectSettings(context: android.content.Context) {
+    healthConnectSettingsActions.firstNotNullOfOrNull { action ->
+        runCatching {
+            context.startActivity(Intent(action))
+        }.getOrNull()
+    } ?: SuiviLog.w("Nav", "paramètres Health Connect inaccessibles")
+}
+
+/** Menu latéral (droite) : navigation historique + synchronisation + réglages. */
 @Composable
-private fun HistoryDrawer(
+private fun AppDrawer(
     currentRoute: String?,
     currentMetric: String?,
     onClose: () -> Unit,
     onNavigate: (String) -> Unit,
+    onOpenHealthConnectSettings: () -> Unit,
 ) {
     ModalDrawerSheet {
         Text(
-            "Historique des données",
+            "Suivi d'activité",
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(16.dp),
         )
-        DrawerEntry("Accueil", currentRoute == Destinations.HOME) { onClose() }
-        DrawerEntry("Historique — Pas", currentRoute == Destinations.DETAIL && currentMetric == "STEPS") {
-            onNavigate(Destinations.detail("STEPS"))
-        }
-        DrawerEntry("Historique — Distance", currentRoute == Destinations.DETAIL && currentMetric == "DISTANCE_KM") {
-            onNavigate(Destinations.detail("DISTANCE_KM"))
-        }
-        DrawerEntry("Historique — Calories", currentRoute == Destinations.DETAIL && currentMetric == "CALORIES_TOTAL") {
-            onNavigate(Destinations.detail("CALORIES_TOTAL"))
-        }
-        DrawerEntry("Profil", currentRoute == Destinations.PROFILE) {
-            onNavigate(Destinations.PROFILE)
-        }
+        DrawerEntry("Activités", currentRoute == Destinations.HOME, onClose)
+        DrawerEntry(
+            "Historique — Pas",
+            currentRoute == Destinations.DETAIL && currentMetric == "STEPS",
+        ) { onNavigate(Destinations.detail("STEPS")) }
+        DrawerEntry(
+            "Historique — Distance",
+            currentRoute == Destinations.DETAIL && currentMetric == "DISTANCE_KM",
+        ) { onNavigate(Destinations.detail("DISTANCE_KM")) }
+        DrawerEntry(
+            "Historique — Calories",
+            currentRoute == Destinations.DETAIL && currentMetric == "CALORIES_TOTAL",
+        ) { onNavigate(Destinations.detail("CALORIES_TOTAL")) }
+        DrawerEntry(
+            "Synchronisation",
+            currentRoute == Destinations.SYNC,
+        ) { onNavigate(Destinations.SYNC) }
+        DrawerEntry("Profil", currentRoute == Destinations.PROFILE) { onNavigate(Destinations.PROFILE) }
+
+        Text(
+            "Réglages",
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+        )
+        NavigationDrawerItem(
+            label = { Text("Paramètres Health Connect") },
+            selected = false,
+            icon = { Icon(Icons.Filled.Sync, contentDescription = null) },
+            onClick = onOpenHealthConnectSettings,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+        NavigationDrawerItem(
+            label = { Text("Sports suivis (bientôt)") },
+            selected = false,
+            icon = { Icon(Icons.Filled.DirectionsRun, contentDescription = null) },
+            onClick = { onClose() },
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+        NavigationDrawerItem(
+            label = { Text("Historique des déplacements (V1)") },
+            selected = false,
+            icon = { Icon(Icons.Filled.Map, contentDescription = null) },
+            onClick = { onClose() },
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
     }
 }
 

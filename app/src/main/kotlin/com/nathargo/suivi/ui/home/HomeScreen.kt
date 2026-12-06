@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -25,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -33,9 +35,14 @@ import androidx.health.connect.client.PermissionController
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nathargo.suivi.data.steps.StepSensorState
+import com.nathargo.suivi.data.sync.SyncManager.SyncState
 import com.nathargo.suivi.log.SuiviLog
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+/** Page d'accueil « Activités » : tuiles pas / calories / distance / sport de la semaine. */
 @Composable
 fun HomeScreen(
     onOpenDetail: (String) -> Unit,
@@ -43,6 +50,7 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     var permissionsRequested by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -107,7 +115,7 @@ fun HomeScreen(
         }
 
         item {
-            val stats = state.todayStats
+            val stats = state.todayResult
             ColoredMetricCard(
                 title = "Calories du jour",
                 value = "%.0f kcal".format(Locale.FRANCE, stats?.totalKcal ?: 0.0),
@@ -117,7 +125,7 @@ fun HomeScreen(
                     stats?.netKcal ?: 0.0,
                     stats?.grossKcal ?: 0.0,
                 ),
-                provenance = stats?.provenance?.label ?: "Téléphone",
+                provenance = stats?.provenanceLabel ?: "Téléphone",
                 color = MaterialTheme.colorScheme.tertiaryContainer,
                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                 onClick = { onOpenDetail("CALORIES_TOTAL") },
@@ -128,9 +136,10 @@ fun HomeScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ColoredMetricCard(
                     title = "Pas du jour",
-                    value = "%,d pas".format(Locale.FRANCE, state.todayStats?.steps ?: 0),
-                    detail = null,
-                    provenance = state.todayStats?.provenance?.label ?: "Téléphone",
+                    value = "%,d pas".format(Locale.FRANCE, state.todayResult?.steps ?: 0),
+                    detail = state.todayResult?.takeIf { it.sportSessions > 0 }
+                        ?.let { "dont %,d pas en sessions sportives".format(Locale.FRANCE, it.steps - it.walkingSteps) },
+                    provenance = state.todayResult?.provenanceLabel ?: "Téléphone",
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     onClick = { onOpenDetail("STEPS") },
@@ -138,9 +147,9 @@ fun HomeScreen(
                 )
                 ColoredMetricCard(
                     title = "Distance du jour",
-                    value = "%.2f km".format(Locale.FRANCE, state.todayStats?.distanceKm ?: 0.0),
+                    value = "%.2f km".format(Locale.FRANCE, state.todayResult?.distanceKm ?: 0.0),
                     detail = null,
-                    provenance = state.todayStats?.provenance?.label ?: "Téléphone",
+                    provenance = state.todayResult?.provenanceLabel ?: "Téléphone",
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     onClick = { onOpenDetail("DISTANCE_KM") },
@@ -150,10 +159,19 @@ fun HomeScreen(
         }
 
         item {
+            SportDaysCard(
+                sportDays = state.sportDays,
+                dayLabels = state.sportDayLabels,
+                onClick = { onOpenDetail("CALORIES_ACTIVE_GROSS") },
+            )
+        }
+
+        item {
             HealthConnectCard(
-                state = state.healthConnect,
+                healthConnect = state.healthConnect,
+                syncState = syncState,
                 onConnect = { healthConnectLauncher.launch(viewModel.healthConnectPermissions) },
-                onImport = { viewModel.importHistory(days = 30) },
+                onSync = { viewModel.syncNow() },
             )
         }
 
@@ -174,11 +192,42 @@ fun HomeScreen(
         item {
             Text(
                 "Les pas sont comptés en continu à partir de l'installation de l'app (le podomètre " +
-                    "du téléphone ne fournit pas d'historique). Connectez Health Connect pour importer " +
-                    "l'historique passé des autres apps. L'estimation calories suppose une marche à " +
-                    "4,5 km/h (MET 3,3).",
+                    "du téléphone ne fournit pas d'historique). La synchro Health Connect est " +
+                    "automatique : pas, distance, calories et activités des autres apps, avec " +
+                    "provenance conservée. L'estimation calories suppose une marche à 4,5 km/h (MET 3,3).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Tuile « sport de la semaine » : jours d'entraînement hors marche et randonnée (lun → dim). */
+@Composable
+private fun SportDaysCard(
+    sportDays: Int,
+    dayLabels: List<String>,
+    onClick: () -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Sport cette semaine", style = MaterialTheme.typography.labelLarge)
+            Text(
+                "$sportDays j / 7",
+                style = MaterialTheme.typography.headlineMedium,
+            )
+            val labels = if (dayLabels.isEmpty()) "aucune séance synchronisée" else dayLabels.joinToString(", ")
+            Text(
+                labels + " · hors marche et randonnée",
+                style = MaterialTheme.typography.bodySmall,
             )
         }
     }
@@ -236,18 +285,20 @@ private fun ColoredMetricCard(
     }
 }
 
+/** Carte Health Connect : état de la synchro automatique, connexion ou installation. */
 @Composable
 private fun HealthConnectCard(
-    state: HealthConnectState,
+    healthConnect: HealthConnectState,
+    syncState: SyncState,
     onConnect: () -> Unit,
-    onImport: () -> Unit,
+    onSync: () -> Unit,
 ) {
     val context = LocalContext.current
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Health Connect", style = MaterialTheme.typography.titleMedium)
             when {
-                !state.available -> {
+                !healthConnect.available -> {
                     Text(
                         "Health Connect n'est pas disponible sur cet appareil. Installez l'app " +
                             "Health Connect (Play Store), puis ouvrez-la et autorisez Suivi d'activité " +
@@ -267,23 +318,51 @@ private fun HealthConnectCard(
                         }
                     }) { Text("Installer Health Connect") }
                 }
-                state.importing -> Text("Import de l'historique en cours…", style = MaterialTheme.typography.bodyMedium)
-                !state.permissionsGranted -> {
+
+                !healthConnect.permissionsGranted -> {
                     Text(
-                        "Connectez Health Connect pour importer l'historique passé " +
-                            "(pas, distance, calories des autres apps). Lecture seule.",
+                        "Connectez Health Connect pour importer automatiquement l'historique passé " +
+                            "(pas, distance, calories, activités des autres apps). Lecture seule.",
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    Button(onClick = onConnect) { Text("Connecter Health Connect") }
-                }
-                else -> {
-                    state.importedDays?.let {
-                        Text("$it jours importés depuis Health Connect.", style = MaterialTheme.typography.bodySmall)
-                    }
-                    state.error?.let {
+                    healthConnect.error?.let {
                         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
-                    OutlinedButton(onClick = onImport) { Text("Réimporter l'historique (30 jours)") }
+                    Button(onClick = onConnect) { Text("Connecter Health Connect") }
+                }
+
+                else -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (syncState.running) {
+                            CircularProgressIndicator(modifier = Modifier.padding(0.dp), strokeWidth = 2.dp)
+                            Text("Synchronisation en cours…", style = MaterialTheme.typography.bodyMedium)
+                        } else {
+                            Text(
+                                syncState.lastSyncMillis?.let { last ->
+                                    "Synchro automatique — dernière : " + DateTimeFormatter
+                                        .ofPattern("dd/MM HH:mm")
+                                        .format(Instant.ofEpochMilli(last).atZone(ZoneId.systemDefault()))
+                                } ?: "Synchro automatique prête",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                    Text(
+                        listOfNotNull(
+                            syncState.importedDays?.let { "$it jours" },
+                            syncState.importedSessions?.let { "$it activités" },
+                        ).joinToString(" · ").ifEmpty { null }
+                            ?: "Aucune donnée encore synchronisée.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    syncState.error?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedButton(onClick = onSync) { Text("Synchroniser maintenant") }
                 }
             }
         }
