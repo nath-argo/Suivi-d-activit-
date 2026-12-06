@@ -226,7 +226,7 @@ class HomeViewModel @Inject constructor(
             if (missing.isNotEmpty()) {
                 SuiviLog.w(TAG, "permissions Health Connect manquantes : $missing")
                 healthConnect.update {
-                    it.copy(permissionsGranted = false, error = "Permissions Health Connect incomplètes")
+                    it.copy(permissionsGranted = false, error = "Permissions Santé Connect incomplètes")
                 }
                 return@launch
             }

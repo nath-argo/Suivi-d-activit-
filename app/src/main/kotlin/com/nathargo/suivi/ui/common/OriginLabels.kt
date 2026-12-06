@@ -9,7 +9,7 @@ object OriginLabels {
 
     private val knownPackages: Map<String, String> = mapOf(
         "com.google.android.apps.fitness" to "Google Fit",
-        "com.google.android.apps.healthdata" to "Health Connect",
+        "com.google.android.apps.healthdata" to "Santé Connect",
         "com.google.android.gms" to "Services Google",
         "com.sec.android.app.shealth" to "Samsung Health",
         "com.huawei.health" to "Huawei Santé",

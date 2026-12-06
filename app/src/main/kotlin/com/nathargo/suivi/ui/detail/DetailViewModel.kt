@@ -417,21 +417,16 @@ class DetailViewModel @Inject constructor(
                     StatMetric.CALORIES_TOTAL,
                     StatMetric.CALORIES_ACTIVE_NET,
                     StatMetric.CALORIES_ACTIVE_GROSS,
-                    -> "Journée · hors sessions : %.0f kcal nettes · %,d pas (marche)".format(
+                    -> "Journée (hors séances) : %.0f kcal nettes".format(
                         Locale.FRANCE,
                         walkingNet.coerceAtLeast(0.0),
+                    )
+                    StatMetric.DISTANCE_KM,
+                    StatMetric.STEPS,
+                    -> "Journée (hors séances) : %,d pas".format(
+                        Locale.FRANCE,
                         day.walkingSteps,
                     )
-                    StatMetric.DISTANCE_KM ->
-                        "Journée · hors sessions : %,d pas (marche)".format(
-                            Locale.FRANCE,
-                            day.walkingSteps,
-                        )
-                    StatMetric.STEPS ->
-                        "Journée · hors sessions : %,d pas (marche)".format(
-                            Locale.FRANCE,
-                            day.walkingSteps,
-                        )
                     else -> null
                 }
             }

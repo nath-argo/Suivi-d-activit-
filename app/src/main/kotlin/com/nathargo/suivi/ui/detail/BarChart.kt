@@ -1,6 +1,5 @@
 package com.nathargo.suivi.ui.detail
 
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -25,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
@@ -38,11 +36,11 @@ import kotlin.math.log10
 import kotlin.math.pow
 
 /**
- * Graphique en barres du détail (style Google Fit / Material 3 expressif) :
- * échelle verticale lissée (0 / milieu / max avec grille), dégradé sur les
- * barres, chargement animé des barres à chaque changement de données
- * ([animationKey]), ligne pointillée de moyenne, barres cliquables
- * ([onBarClick]) pour le drill-down.
+ * Graphique en barres du détail (style Google Fit / Google Health, volontairement
+ * simple) : échelle verticale 0 / milieu / max, grille pointillée, barres pleines
+ * avec légère croissance à l'affichage, ligne pointillée de moyenne, barres
+ * cliquables ([onBarClick]) pour le drill-down, axe horaire 0h → 24h ([timeAxis])
+ * sur la vue journalière.
  */
 @Composable
 fun BarChart(
@@ -61,23 +59,19 @@ fun BarChart(
     val rawMax = buckets.maxOfOrNull { it.value } ?: 0.0
     val scaleMax = niceCeil(rawMax)
 
-    // Chargement animé : redémarre à chaque changement de clé (période, ancre…).
+    // Légère croissance à l'affichage / changement de données : une seule
+    // animation pour tout le graphe (simple et robuste, style Google Health).
     val animKey = animationKey ?: buckets
     var progress by remember(animKey) { mutableFloatStateOf(0f) }
     LaunchedEffect(animKey) {
-        animate(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
-        ) { value, _ -> progress = value }
+        animate(initialValue = 0f, targetValue = 1f, animationSpec = tween(durationMillis = 350)) { value, _ -> progress = value }
     }
 
     val clickModifier = if (onBarClick != null && buckets.isNotEmpty()) {
         Modifier.pointerInput(buckets) {
             detectTapGestures { offset ->
-                val gap = 2.dp.toPx()
-                val slot = (size.width - gap * (buckets.size - 1)) / buckets.size + gap
-                val index = (offset.x / slot).toInt().coerceIn(0, buckets.size - 1)
+                val slotWidth = size.width / buckets.size
+                val index = (offset.x / slotWidth).toInt().coerceIn(0, buckets.size - 1)
                 onBarClick(index)
             }
         }
@@ -101,47 +95,30 @@ fun BarChart(
             if (buckets.isEmpty()) return@Canvas
             val count = buckets.size
             val gap = 2.dp.toPx()
-            val barWidth = (size.width - gap * (count - 1)) / count
+            val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(1f)
             val baselineY = size.height
             val chartHeight = size.height * 0.95f
 
-            val midY = baselineY - (scaleMax / 2 / scaleMax * chartHeight).toFloat()
+            val midY = baselineY - chartHeight / 2f
             val maxY = baselineY - chartHeight
             drawLine(gridColor, Offset(0f, maxY), Offset(size.width, maxY), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
             drawLine(gridColor, Offset(0f, midY), Offset(size.width, midY), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
 
-            val barBrush = Brush.verticalGradient(
-                colors = listOf(barColor.copy(alpha = 0.55f), barColor),
-                startY = baselineY - chartHeight,
-                endY = baselineY,
-            )
-            val stagger = 0.5f
             buckets.forEachIndexed { index, bucket ->
-                val start = index.toFloat() / count
-                val appear = ((progress - start * stagger) / (1f - stagger)).coerceIn(0f, 1f)
-                val eased = FastOutSlowInEasing.transform(appear)
+                val left = index * (barWidth + gap)
                 val fullHeight = if (bucket.value <= 0.0) {
                     0f
                 } else {
                     (bucket.value / scaleMax * chartHeight).toFloat().coerceAtLeast(2f)
                 }
-                val barHeight = fullHeight * eased
+                val barHeight = fullHeight * progress
                 if (barHeight <= 0f) return@forEachIndexed
-                if (bucket.hasData) {
-                    drawRoundRect(
-                        brush = barBrush,
-                        topLeft = Offset(x = index * (barWidth + gap), y = baselineY - barHeight),
-                        size = Size(barWidth, barHeight),
-                        cornerRadius = CornerRadius(4.dp.toPx()),
-                    )
-                } else {
-                    drawRoundRect(
-                        color = emptyColor,
-                        topLeft = Offset(x = index * (barWidth + gap), y = baselineY - barHeight),
-                        size = Size(barWidth, barHeight.coerceAtLeast(1f)),
-                        cornerRadius = CornerRadius(4.dp.toPx()),
-                    )
-                }
+                drawRoundRect(
+                    color = if (bucket.hasData) barColor else emptyColor,
+                    topLeft = Offset(x = left, y = baselineY - barHeight),
+                    size = Size(barWidth, barHeight),
+                    cornerRadius = CornerRadius(2.dp.toPx()),
+                )
             }
 
             val average = buckets.sumOf { it.value } / count

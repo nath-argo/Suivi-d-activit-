@@ -447,12 +447,9 @@ private fun DaySourcesCard(
                     dayDetail.sessions.forEach { session ->
                         SessionLine(
                             label = session.label,
-                            detail = session.timeRangeText + " · " + session.valueText +
-                                (if (session.steps > 0) " · %,d pas".format(Locale.FRANCE, session.steps) else "") +
-                                (if (session.avgSpeedKmh > 0.0) " · %.1f km/h".format(Locale.FRANCE, session.avgSpeedKmh) else "") +
-                                " · source : " + originLabel(session.origin),
+                            detail = session.timeRangeText + " · " + session.valueText,
                             highlight = session.type.isSport,
-                            clickable = session.sessionId != null && session.type != ActivityType.WALKING,
+                            clickable = session.sessionId != null,
                             onClick = { session.sessionId?.let(onOpenActivity) },
                         )
                     }
@@ -460,6 +457,7 @@ private fun DaySourcesCard(
                         SessionLine(
                             label = "Marche quotidienne",
                             detail = it,
+                            highlight = false,
                             clickable = false,
                             onClick = {},
                         )

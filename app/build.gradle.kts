@@ -14,8 +14,8 @@ android {
         applicationId = "com.nathargo.suivi"
         minSdk = 28
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.2.4-v0"
+        versionCode = 8
+        versionName = "0.2.5-v0"
     }
 
     buildTypes {

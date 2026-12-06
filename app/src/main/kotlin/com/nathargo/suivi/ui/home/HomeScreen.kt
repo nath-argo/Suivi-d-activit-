@@ -192,7 +192,7 @@ fun HomeScreen(
         item {
             Text(
                 "Les pas sont comptés en continu à partir de l'installation de l'app (le podomètre " +
-                    "du téléphone ne fournit pas d'historique). La synchro Health Connect est " +
+                    "du téléphone ne fournit pas d'historique). La synchro Santé Connect est " +
                     "automatique : pas, distance, calories et activités des autres apps, avec " +
                     "provenance conservée. L'estimation calories suppose une marche à 4,5 km/h (MET 3,3).",
                 style = MaterialTheme.typography.bodySmall,
@@ -375,7 +375,7 @@ private fun HealthConnectCard(
 
                 !healthConnect.permissionsGranted -> {
                     Text(
-                        "Connectez Health Connect pour importer automatiquement l'historique passé " +
+                        "Connectez Santé Connect pour importer automatiquement l'historique passé " +
                             "(pas, distance, calories, activités des autres apps). Lecture seule.",
                         style = MaterialTheme.typography.bodySmall,
                     )

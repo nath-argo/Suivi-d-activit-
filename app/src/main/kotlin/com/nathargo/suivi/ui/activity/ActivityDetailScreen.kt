@@ -84,13 +84,19 @@ fun ActivityDetailScreen(
                     MetricRow("Calories actives", "%.0f kcal".format(Locale.FRANCE, state.activeKcal))
                     MetricRow("Pas", "%,d".format(Locale.FRANCE, state.steps))
                     MetricRow("Vitesse moyenne", "%.1f km/h".format(Locale.FRANCE, state.avgSpeedKmh))
+                    if (state.avgSpeedKmh > 0.0) {
+                        val paceMinutes = 60.0 / state.avgSpeedKmh
+                        val minutes = paceMinutes.toInt()
+                        val seconds = ((paceMinutes - minutes) * 60).toInt()
+                        MetricRow("Allure", "%d'%02d\" /km".format(Locale.FRANCE, minutes, seconds))
+                    }
                 }
             }
         }
 
         item {
             Text(
-                "Données importées en lecture seule depuis Health Connect ; la provenance d'origine " +
+                "Données importées en lecture seule depuis Santé Connect ; la provenance d'origine " +
                     "est conservée (CDC §0.1). Les calories recalculées par l'app remplaceront ces " +
                     "valeurs à partir de la V1 (règles MET validées ensemble).",
                 style = MaterialTheme.typography.bodySmall,

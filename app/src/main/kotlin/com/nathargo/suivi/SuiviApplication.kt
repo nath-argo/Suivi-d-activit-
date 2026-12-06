@@ -25,7 +25,7 @@ class SuiviApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         SuiviLog.debugEnabled = BuildConfig.DEBUG
-        SuiviLog.i("App", "démarrage V0.2.4 (échelle graphes, BMR lissé, bulles calendrier, drawer à droite)")
+        SuiviLog.i("App", "démarrage V0.2.5 (une seule source de référence, graphes simplifiés, fiche activité)")
 
         applicationScope.launch {
             dailyStepsRepository.observe().collect { }

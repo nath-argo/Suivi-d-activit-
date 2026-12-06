@@ -81,7 +81,7 @@ fun SyncScreen(
                             state.syncState.importedDays?.let { "$it jours d'agrégats" },
                             state.syncState.importedSessions?.let { "$it activités" },
                         ).joinToString(" · ").ifEmpty { null }
-                            ?: "Lancez une synchro pour importer les données Health Connect.",
+                            ?: "Lancez une synchro pour importer les données Santé Connect.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
