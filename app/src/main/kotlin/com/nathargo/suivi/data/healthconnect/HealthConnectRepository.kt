@@ -11,6 +11,7 @@ import androidx.health.connect.client.records.BodyTemperatureRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.records.HeightRecord
 import androidx.health.connect.client.records.HydrationRecord
 import androidx.health.connect.client.records.OxygenSaturationRecord
@@ -25,6 +26,7 @@ import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.nathargo.suivi.domain.history.DailyStats
 import com.nathargo.suivi.domain.history.StatsProvenance
+import com.nathargo.suivi.domain.results.SourceHierarchy
 import com.nathargo.suivi.log.SuiviLog
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
@@ -89,41 +91,49 @@ class HealthConnectRepository @Inject constructor(
         }.getOrDefault(false)
     }
 
-    /** Agrégats journaliers [from ; to] (inclus). Les erreurs par jour sont journalisées, jamais fatales. */
+    /**
+     * Agrégats journaliers [from ; to] (inclus), une seule source de référence par
+     * journée (D10 simplifié : Google Fit, puis hub Santé Connect, puis services
+     * Google — jamais de somme de deux sources, jamais de double comptage).
+     * Les erreurs par jour sont journalisées, jamais fatales.
+     */
     suspend fun readDailyAggregates(from: LocalDate, to: LocalDate): List<DailyStats> {
         val client = HealthConnectClient.getOrCreate(context)
         val result = mutableListOf<DailyStats>()
         var date = from
         while (!date.isAfter(to)) {
-            val aggregate = runCatching {
-                client.aggregate(
-                    AggregateRequest(
-                        metrics = setOf(
-                            StepsRecord.COUNT_TOTAL,
-                            DistanceRecord.DISTANCE_TOTAL,
-                            ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL,
-                            TotalCaloriesBurnedRecord.ENERGY_TOTAL,
-                            BasalMetabolicRateRecord.BASAL_CALORIES_TOTAL,
+            val timeRange = TimeRangeFilter.between(
+                date.atStartOfDay(),
+                date.plusDays(1).atStartOfDay(),
+            )
+            var chosen: DailyStats? = null
+            for (origin in SourceHierarchy.WALKING_REFERENCE_ORIGINS) {
+                val aggregate = runCatching {
+                    client.aggregate(
+                        AggregateRequest(
+                            metrics = setOf(
+                                StepsRecord.COUNT_TOTAL,
+                                DistanceRecord.DISTANCE_TOTAL,
+                                ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL,
+                                TotalCaloriesBurnedRecord.ENERGY_TOTAL,
+                                BasalMetabolicRateRecord.BASAL_CALORIES_TOTAL,
+                            ),
+                            timeRangeFilter = timeRange,
+                            dataOriginFilter = setOf(DataOrigin(origin)),
                         ),
-                        timeRangeFilter = TimeRangeFilter.between(
-                            date.atStartOfDay(),
-                            date.plusDays(1).atStartOfDay(),
-                        ),
-                    ),
-                )
-            }.onFailure {
-                SuiviLog.w(TAG, "agrégat Health Connect impossible pour $date : ${it.message}")
-            }.getOrNull()
+                    )
+                }.onFailure {
+                    SuiviLog.w(TAG, "agrégat Health Connect impossible pour $date ($origin) : ${it.message}")
+                }.getOrNull()
 
-            if (aggregate != null) {
-                val steps = (aggregate[StepsRecord.COUNT_TOTAL] ?: 0L).toInt()
-                val distanceKm = aggregate[DistanceRecord.DISTANCE_TOTAL]?.inKilometers ?: 0.0
-                val activeKcal = aggregate[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories ?: 0.0
-                val totalKcal = aggregate[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories
-                val basalKcal = aggregate[BasalMetabolicRateRecord.BASAL_CALORIES_TOTAL]?.inKilocalories ?: 0.0
-                if (steps > 0 || distanceKm > 0.0 || activeKcal > 0.0 || basalKcal > 0.0) {
-                    result.add(
-                        DailyStats(
+                if (aggregate != null) {
+                    val steps = (aggregate[StepsRecord.COUNT_TOTAL] ?: 0L).toInt()
+                    val distanceKm = aggregate[DistanceRecord.DISTANCE_TOTAL]?.inKilometers ?: 0.0
+                    val activeKcal = aggregate[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories ?: 0.0
+                    val totalKcal = aggregate[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories
+                    val basalKcal = aggregate[BasalMetabolicRateRecord.BASAL_CALORIES_TOTAL]?.inKilocalories ?: 0.0
+                    if (steps > 0 || distanceKm > 0.0 || activeKcal > 0.0 || basalKcal > 0.0) {
+                        chosen = DailyStats(
                             date = date,
                             steps = steps,
                             distanceKm = distanceKm,
@@ -131,9 +141,15 @@ class HealthConnectRepository @Inject constructor(
                             netKcal = activeKcal,
                             bmrKcal = basalKcal,
                             provenance = StatsProvenance.HEALTH_CONNECT,
-                        ),
-                    )
+                        )
+                        break
+                    }
                 }
+            }
+            if (chosen != null) {
+                result.add(chosen)
+            } else {
+                SuiviLog.i(TAG, "aucune source de référence pour $date (jour ignoré, pas de somme)")
             }
             date = date.plusDays(1)
         }
@@ -215,6 +231,7 @@ class HealthConnectRepository @Inject constructor(
                             TotalCaloriesBurnedRecord.ENERGY_TOTAL,
                         ),
                         timeRangeFilter = TimeRangeFilter.between(session.startTime, session.endTime),
+                        dataOriginFilter = setOf(session.metadata.dataOrigin),
                     ),
                 )
                 val distanceKm = aggregate[DistanceRecord.DISTANCE_TOTAL]?.inKilometers ?: 0.0
@@ -290,11 +307,19 @@ class HealthConnectRepository @Inject constructor(
             SuiviLog.w(TAG, "lecture timeline $date (${recordClass.simpleName}) impossible : ${it.message}")
         }.getOrDefault(emptyList())
 
+        // Une seule source de référence pour la timeline du jour (D10 simplifié) :
+        // les enregistrements des autres applications sont écartés pour que les
+        // barres horaires correspondent aux totaux importés (jamais de somme).
+        fun List<SpanRaw>.singleReference(): List<SpanRaw> {
+            val reference = com.nathargo.suivi.domain.results.SourceHierarchy.pickOrigin(map { it.dataOrigin }.toSet())
+            return if (reference == null) this else filter { it.dataOrigin == reference }
+        }
+
         return DayTimeline(
-            stepSpans = readSpans(StepsRecord::class, { it.startTime }, { it.endTime }, { it.count.toDouble() }),
-            distanceSpans = readSpans(DistanceRecord::class, { it.startTime }, { it.endTime }, { it.distance.inKilometers }),
-            activeCalorieSpans = readSpans(ActiveCaloriesBurnedRecord::class, { it.startTime }, { it.endTime }, { it.energy.inKilocalories }),
-            totalCalorieSpans = readSpans(TotalCaloriesBurnedRecord::class, { it.startTime }, { it.endTime }, { it.energy.inKilocalories }),
+            stepSpans = readSpans(StepsRecord::class, { it.startTime }, { it.endTime }, { it.count.toDouble() }).singleReference(),
+            distanceSpans = readSpans(DistanceRecord::class, { it.startTime }, { it.endTime }, { it.distance.inKilometers }).singleReference(),
+            activeCalorieSpans = readSpans(ActiveCaloriesBurnedRecord::class, { it.startTime }, { it.endTime }, { it.energy.inKilocalories }).singleReference(),
+            totalCalorieSpans = readSpans(TotalCaloriesBurnedRecord::class, { it.startTime }, { it.endTime }, { it.energy.inKilocalories }).singleReference(),
         )
     }
 
