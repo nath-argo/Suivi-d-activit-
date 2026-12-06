@@ -69,6 +69,7 @@ fun DetailScreen(
                         "Total : %s %s · Moyenne : %s %s/jour".format(
                             java.util.Locale.FRANCE,
                             formatValue(state.total, state.metric),
+                            state.metric.unitLabel,
                             formatValue(state.averagePerDay, state.metric),
                             state.metric.unitLabel,
                         ),

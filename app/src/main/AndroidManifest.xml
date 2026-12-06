@@ -14,12 +14,30 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.BODY_SENSORS" />
 
-    <!-- V0.2, CDC §2/§4.6 : lecture Health Connect (historique passé, provenance conservée). -->
+    <!-- V0.2, CDC §2/§4.6 : lecture Health Connect (historique passé, provenance conservée).
+         Périmètre validé par l'utilisateur (capture « Accès de l'app ») : Activité, Constantes,
+         Données corporelles, Nutrition. Lecture seule, aucune écriture. -->
+    <!-- Activité -->
     <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-permission android:name="android.permission.health.READ_DISTANCE" />
+    <uses-permission android:name="android.permission.health.READ_EXERCISE" />
+    <uses-permission android:name="android.permission.health.READ_POWER" />
     <uses-permission android:name="android.permission.health.READ_TOTAL_CALORIES_BURNED" />
     <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.READ_SPEED" />
+    <!-- Constantes -->
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_RESPIRATORY_RATE" />
+    <uses-permission android:name="android.permission.health.READ_BLOOD_GLUCOSE" />
+    <uses-permission android:name="android.permission.health.READ_OXYGEN_SATURATION" />
+    <uses-permission android:name="android.permission.health.READ_BODY_TEMPERATURE" />
+    <!-- Données corporelles -->
+    <uses-permission android:name="android.permission.health.READ_BODY_FAT" />
     <uses-permission android:name="android.permission.health.READ_BASAL_METABOLIC_RATE" />
+    <uses-permission android:name="android.permission.health.READ_WEIGHT" />
+    <uses-permission android:name="android.permission.health.READ_HEIGHT" />
+    <!-- Nutrition -->
+    <uses-permission android:name="android.permission.health.READ_HYDRATION" />
 
     <queries>
         <package android:name="com.google.android.apps.healthdata" />

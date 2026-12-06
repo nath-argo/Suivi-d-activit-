@@ -1,6 +1,8 @@
 package com.nathargo.suivi.ui.home
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.PermissionController
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -239,15 +242,31 @@ private fun HealthConnectCard(
     onConnect: () -> Unit,
     onImport: () -> Unit,
 ) {
+    val context = LocalContext.current
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Health Connect", style = MaterialTheme.typography.titleMedium)
             when {
-                !state.available -> Text(
-                    "Health Connect n'est pas disponible sur cet appareil. Installez l'app " +
-                        "Health Connect (Play Store) pour importer l'historique des autres apps.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                !state.available -> {
+                    Text(
+                        "Health Connect n'est pas disponible sur cet appareil. Installez l'app " +
+                            "Health Connect (Play Store), puis ouvrez-la et autorisez Suivi d'activité " +
+                            "à lire les pas, la distance et les calories. Sans elle, l'app ne peut pas " +
+                            "accéder aux données comptées par les autres applications (Google Fit…).",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Button(onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.apps.healthdata")),
+                            )
+                        }.onFailure {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata")),
+                            )
+                        }
+                    }) { Text("Installer Health Connect") }
+                }
                 state.importing -> Text("Import de l'historique en cours…", style = MaterialTheme.typography.bodyMedium)
                 !state.permissionsGranted -> {
                     Text(

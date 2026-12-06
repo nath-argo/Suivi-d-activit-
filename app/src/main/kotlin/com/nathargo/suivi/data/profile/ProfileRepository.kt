@@ -92,6 +92,36 @@ class ProfileRepository @Inject constructor(
         }
     }
 
+    /**
+     * Pré-remplissage depuis Health Connect : ne modifie que les champs encore
+     * vides (poids, taille, masse grasse). Ne surcharge jamais une saisie manuelle.
+     */
+    suspend fun prefillFromHealthConnect(weightKg: Double?, heightCm: Double?, bodyFatPercent: Double?) {
+        if (weightKg == null && heightCm == null && bodyFatPercent == null) return
+        try {
+            var filled = false
+            context.profileDataStore.edit { prefs ->
+                if (weightKg != null && prefs[Keys.weight] == null) {
+                    prefs[Keys.weight] = weightKg
+                    filled = true
+                }
+                if (heightCm != null && prefs[Keys.height] == null) {
+                    prefs[Keys.height] = heightCm
+                    filled = true
+                }
+                if (bodyFatPercent != null && prefs[Keys.bodyFat] == null) {
+                    prefs[Keys.bodyFat] = bodyFatPercent
+                    filled = true
+                }
+            }
+            if (filled) {
+                SuiviLog.i(TAG, "profil pré-rempli depuis Health Connect (poids=$weightKg, taille=$heightCm, MG=$bodyFatPercent)")
+            }
+        } catch (io: IOException) {
+            SuiviLog.e(TAG, "échec de pré-remplissage du profil", io)
+        }
+    }
+
     private companion object {
         const val TAG = "ProfileRepo"
     }

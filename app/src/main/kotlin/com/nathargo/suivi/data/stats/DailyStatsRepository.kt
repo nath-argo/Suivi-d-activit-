@@ -92,6 +92,24 @@ class DailyStatsRepository @Inject constructor(
     }
 
     /**
+     * Jour courant depuis Health Connect, uniquement si le podomètre du téléphone
+     * est inaccessible (capteur absent ou permission refusée). N'écrase jamais une
+     * ligne téléphone déjà alimentée (idempotent, CDC §0).
+     */
+    suspend fun refreshTodayFromHealthConnect() {
+        val today = LocalDate.now()
+        val existing = dao.byDate(today.toString())
+        if (existing != null && existing.provenance == StatsProvenance.PHONE.name &&
+            (existing.steps > 0 || existing.netKcal > 0.0)
+        ) {
+            return
+        }
+        val todayStats = healthConnectRepository.readDailyAggregates(today, today).firstOrNull() ?: return
+        dao.upsert(todayStats.toEntity())
+        SuiviLog.i(TAG, "jour courant récupéré depuis Health Connect : ${todayStats.steps} pas")
+    }
+
+    /**
      * Import de l'historique Health Connect (lecture seule) : [days] jours passés,
      * sans jamais toucher la ligne du jour (calculée par le téléphone).
      * @return nombre de jours importés

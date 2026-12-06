@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.nathargo.suivi.data.healthconnect.HealthConnectRepository
 import com.nathargo.suivi.data.profile.ProfileRepository
 import com.nathargo.suivi.data.stats.DailyStatsRepository
+import com.nathargo.suivi.data.steps.DailyStepsRepository
 import com.nathargo.suivi.data.steps.StepSensorState
 import com.nathargo.suivi.domain.history.DailyStats
 import com.nathargo.suivi.domain.model.Profile
@@ -37,27 +38,27 @@ data class HomeUiState(
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
+    private val profileRepository: ProfileRepository,
     dailyStatsRepository: DailyStatsRepository,
-    profileRepository: ProfileRepository,
+    dailyStepsRepository: DailyStepsRepository,
     private val statsRepository: DailyStatsRepository,
     private val healthConnectRepository: HealthConnectRepository,
 ) : ViewModel() {
 
     private val healthConnect = MutableStateFlow(HealthConnectState())
-    private val sensorState = MutableStateFlow<StepSensorState>(StepSensorState.Unavailable)
 
     val healthConnectPermissions: Set<String> = healthConnectRepository.requiredPermissions
 
     val uiState: StateFlow<HomeUiState> = combine(
         dailyStatsRepository.observeDay(LocalDate.now()),
         profileRepository.profile,
+        dailyStepsRepository.observe(),
         healthConnect,
-        sensorState,
-    ) { todayStats, profile, hc, sensor ->
+    ) { todayStats, profile, stepsState, hc ->
         HomeUiState(
             profile = profile,
             todayStats = todayStats.firstOrNull(),
-            sensorState = sensor,
+            sensorState = stepsState.sensorState,
             healthConnect = hc,
         )
     }.stateIn(
@@ -75,6 +76,9 @@ class HomeViewModel @Inject constructor(
             val available = healthConnectRepository.isAvailable()
             val granted = if (available) healthConnectRepository.hasAllPermissions() else false
             healthConnect.update { it.copy(available = available, permissionsGranted = granted) }
+            if (available && granted) {
+                refreshTodayFromHealthConnect()
+            }
         }
     }
 
@@ -99,12 +103,35 @@ class HomeViewModel @Inject constructor(
             runCatching { statsRepository.importHealthConnectHistory(days) }
                 .onSuccess { imported ->
                     healthConnect.update { it.copy(importing = false, importedDays = imported) }
+                    prefillProfileFromHealthConnect()
+                    refreshTodayFromHealthConnect()
                 }
                 .onFailure { error ->
                     SuiviLog.e(TAG, "échec d'import Health Connect", error)
                     healthConnect.update { it.copy(importing = false, error = error.message) }
                 }
         }
+    }
+
+    /** Pré-remplit poids / taille / masse grasse depuis Health Connect si absents du profil. */
+    private suspend fun prefillProfileFromHealthConnect() {
+        val measurements = healthConnectRepository.readLatestBodyMeasurements() ?: return
+        profileRepository.prefillFromHealthConnect(
+            weightKg = measurements.weightKg,
+            heightCm = measurements.heightCm,
+            bodyFatPercent = measurements.bodyFatPercent,
+        )
+    }
+
+    /**
+     * Si le podomètre du téléphone est inaccessible (capteur absent ou permission
+     * refusée), le jour courant est récupéré depuis Health Connect (les autres apps
+     * comme Google Fit y écrivent leurs pas). Jamais d'écrasement d'une ligne
+     * téléphone déjà alimentée (CDC §0 : idempotent, provenance conservée).
+     */
+    private suspend fun refreshTodayFromHealthConnect() {
+        runCatching { statsRepository.refreshTodayFromHealthConnect() }
+            .onFailure { SuiviLog.e(TAG, "récupération du jour via Health Connect impossible", it) }
     }
 
     private companion object {
