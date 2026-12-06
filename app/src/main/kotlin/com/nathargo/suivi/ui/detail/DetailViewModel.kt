@@ -85,6 +85,13 @@ data class DetailUiState(
     val canPopDrill: Boolean = false,
 )
 
+/** Identité d'un graphique pour l'animation de transition. */
+data class ChartKey(
+    val metric: StatMetric,
+    val period: Period,
+    val anchor: LocalDate,
+)
+
 data class CaloriesBreakdown(
     val bmrKcal: Double,
     val activeNetKcal: Double,
@@ -92,7 +99,7 @@ data class CaloriesBreakdown(
 )
 
 private data class NavState(
-    val period: Period = Period.WEEK,
+    val period: Period = Period.DAY,
     val anchor: LocalDate = LocalDate.now(),
     val stack: List<Pair<Period, LocalDate>> = emptyList(),
 )
@@ -112,8 +119,9 @@ class DetailViewModel @Inject constructor(
 
     private val navState = MutableStateFlow(NavState())
 
+    /** Changement de période : recentre sur aujourd'hui, pile de drill-down vidée. */
     fun setPeriod(value: Period) {
-        navState.update { it.copy(period = value, stack = emptyList()) }
+        navState.update { it.copy(period = value, anchor = LocalDate.now(), stack = emptyList()) }
     }
 
     fun shiftAnchor(direction: Int) {
@@ -232,14 +240,29 @@ class DetailViewModel @Inject constructor(
             null
         }
 
+        // Vue Jour : total = valeur consolidée de la journée (identique à la tuile
+        // d'accueil) ; les barres ne sont qu'une répartition. Autres périodes :
+        // total et moyenne sur les barres.
+        val dayResult = results.firstOrNull()
+        val total = if (nav.period == Period.DAY) {
+            dayResult?.let { metric.valueOf(it) } ?: 0.0
+        } else {
+            StatsAggregation.total(buckets)
+        }
+        val average = if (nav.period == Period.DAY) {
+            total
+        } else {
+            StatsAggregation.averagePerDay(buckets)
+        }
+
         return DetailUiState(
             metric = metric,
             period = nav.period,
             anchor = nav.anchor,
             buckets = buckets,
             isHourly = nav.period == Period.DAY,
-            total = StatsAggregation.total(buckets),
-            averagePerDay = StatsAggregation.averagePerDay(buckets),
+            total = total,
+            averagePerDay = average,
             rangeLabel = rangeLabel,
             caloriesBreakdown = breakdown,
             provenances = results.flatMap { it.provenances }.toSet(),
@@ -317,11 +340,38 @@ class DetailViewModel @Inject constructor(
             StatMetric.DISTANCE_KM -> toTimed(timeline?.distanceSpans.orEmpty())
             else -> toTimed(calorieSpans)
         }
-        val slots = Timeline.timeBuckets(hourlyRecords, date, zone, slotMinutes = 30)
-        val hourlyNote = if (metric != StatMetric.STEPS && metric != StatMetric.DISTANCE_KM &&
-            timeline?.totalCalorieSpans.isNullOrEmpty() && calorieSpans.isNotEmpty()
-        ) {
-            "Répartition horaire des calories actives (total non publié pour ce jour)."
+        var slots = Timeline.timeBuckets(hourlyRecords, date, zone, slotMinutes = 30)
+
+        // Calories : BMR lissé par demi-heure (1/48 du jour par créneau écoulé)
+        // ajouté aux barres quand les enregistrements publiés sont des calories
+        // actives (ou absents) — le graphique reflète alors le total tuile.
+        val caloriesMetric = metric == StatMetric.CALORIES_TOTAL ||
+            metric == StatMetric.CALORIES_ACTIVE_NET || metric == StatMetric.CALORIES_ACTIVE_GROSS
+        val activeSpansOnly = timeline?.totalCalorieSpans.isNullOrEmpty()
+        val bmrAdded = caloriesMetric && activeSpansOnly && (dayResult?.bmrKcal ?: 0.0) > 0.0
+        if (bmrAdded) {
+            val today = LocalDate.now()
+            val completed = if (date == today) {
+                com.nathargo.suivi.domain.calories.completedHalfHours(
+                    java.time.LocalTime.now().let { it.hour * 60 + it.minute },
+                )
+            } else {
+                48
+            }
+            val bmrPerSlot = dayResult?.bmrKcal?.div(48.0) ?: 0.0
+            slots = slots.mapIndexed { index, bucket ->
+                if (index < completed) {
+                    bucket.copy(value = bucket.value + bmrPerSlot, hasData = true)
+                } else {
+                    bucket
+                }
+            }
+        }
+
+        val hourlyNote = if (bmrAdded) {
+            "BMR lissé sur 24 h (1/48 par demi-heure écoulée) + calories d'activité."
+        } else if (caloriesMetric && !activeSpansOnly) {
+            "Répartition des calories totales publiées par les sources."
         } else {
             null
         }
@@ -367,13 +417,18 @@ class DetailViewModel @Inject constructor(
                     StatMetric.CALORIES_TOTAL,
                     StatMetric.CALORIES_ACTIVE_NET,
                     StatMetric.CALORIES_ACTIVE_GROSS,
-                    -> "Journée · hors sessions : %.0f kcal nettes · %,d pas (marche) · ${day.provenanceLabel}".format(
+                    -> "Journée · hors sessions : %.0f kcal nettes · %,d pas (marche)".format(
                         Locale.FRANCE,
                         walkingNet.coerceAtLeast(0.0),
                         day.walkingSteps,
                     )
                     StatMetric.DISTANCE_KM ->
-                        "Journée · hors sessions : %,d pas (marche) · ${day.provenanceLabel}".format(
+                        "Journée · hors sessions : %,d pas (marche)".format(
+                            Locale.FRANCE,
+                            day.walkingSteps,
+                        )
+                    StatMetric.STEPS ->
+                        "Journée · hors sessions : %,d pas (marche)".format(
                             Locale.FRANCE,
                             day.walkingSteps,
                         )

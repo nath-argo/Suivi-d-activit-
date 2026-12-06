@@ -1,0 +1,123 @@
+package com.nathargo.suivi.ui.sources
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.nathargo.suivi.data.healthconnect.HealthConnectRepository
+import com.nathargo.suivi.ui.common.OriginLabels
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** Métrique affichée dans la liste des sources. */
+enum class SourceMetricFilter(val label: String) {
+    ALL("Tous"),
+    STEPS("Pas"),
+    DISTANCE("Distance"),
+    CALORIES("Calories"),
+}
+
+data class SourceRow(
+    val dataOrigin: String,
+    val appName: String,
+    val steps: Long,
+    val distanceKm: Double,
+    val activeKcal: Double,
+    val totalKcal: Double,
+    val recordCount: Int,
+    val lastWriteText: String,
+)
+
+data class SourcesUiState(
+    val loading: Boolean = true,
+    val available: Boolean = true,
+    val filter: SourceMetricFilter = SourceMetricFilter.ALL,
+    val rows: List<SourceRow> = emptyList(),
+    val periodDays: Int = 30,
+    val error: String? = null,
+)
+
+/**
+ * Écran Sources (CDC §4.6) : visualisation des applications qui écrivent dans
+ * Santé Connect, avec les totaux réels par type sur la période choisie.
+ */
+@HiltViewModel
+class SourcesViewModel @Inject constructor(
+    private val healthConnectRepository: HealthConnectRepository,
+) : ViewModel() {
+
+    private val state = MutableStateFlow(SourcesUiState())
+    val uiState: StateFlow<SourcesUiState> = state.asStateFlow()
+
+    init {
+        refresh()
+    }
+
+    fun selectFilter(value: SourceMetricFilter) {
+        state.update { it.copy(filter = value) }
+    }
+
+    fun refresh() {
+        viewModelScope.launch {
+            state.update { it.copy(loading = true, error = null) }
+            runCatching { healthConnectRepository.readSourceTotals(state.value.periodDays) }
+                .onSuccess { totals ->
+                    val formatter = DateTimeFormatter.ofPattern("dd/MM HH:mm")
+                    state.update {
+                        it.copy(
+                            loading = false,
+                            available = true,
+                            rows = totals.map { total ->
+                                SourceRow(
+                                    dataOrigin = total.dataOrigin,
+                                    appName = OriginLabels.label(total.dataOrigin),
+                                    steps = total.steps,
+                                    distanceKm = total.distanceKm,
+                                    activeKcal = total.activeKcal,
+                                    totalKcal = total.totalKcal,
+                                    recordCount = total.recordCount,
+                                    lastWriteText = if (total.lastWriteMillis > 0L) {
+                                        formatter.format(
+                                            Instant.ofEpochMilli(total.lastWriteMillis)
+                                                .atZone(ZoneId.systemDefault()),
+                                        )
+                                    } else {
+                                        "—"
+                                    },
+                                )
+                            },
+                        )
+                    }
+                }
+                .onFailure { failure ->
+                    state.update {
+                        it.copy(loading = false, available = false, error = failure.message)
+                    }
+                }
+        }
+    }
+
+    /** Valeur affichée pour une ligne selon le filtre (jamais sans unité). */
+    fun valueText(row: SourceRow, filter: SourceMetricFilter): String = when (filter) {
+        SourceMetricFilter.ALL -> listOf(
+            "%,d pas".format(Locale.FRANCE, row.steps),
+            "%.2f km".format(Locale.FRANCE, row.distanceKm),
+            "%.0f kcal".format(Locale.FRANCE, row.totalKcal.coerceAtLeast(row.activeKcal)),
+        ).joinToString(" · ")
+        SourceMetricFilter.STEPS -> "%,d pas".format(Locale.FRANCE, row.steps)
+        SourceMetricFilter.DISTANCE -> "%.2f km".format(Locale.FRANCE, row.distanceKm)
+        SourceMetricFilter.CALORIES ->
+            "%.0f kcal totales (%.0f actives)".format(
+                Locale.FRANCE,
+                row.totalKcal,
+                row.activeKcal,
+            )
+    }
+}

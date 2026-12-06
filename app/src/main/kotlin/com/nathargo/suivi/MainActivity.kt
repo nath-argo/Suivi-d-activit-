@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,10 +33,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,6 +56,7 @@ import com.nathargo.suivi.ui.chrome.ChromeViewModel
 import com.nathargo.suivi.ui.detail.DetailScreen
 import com.nathargo.suivi.ui.home.HomeScreen
 import com.nathargo.suivi.ui.profile.ProfileScreen
+import com.nathargo.suivi.ui.sources.SourcesScreen
 import com.nathargo.suivi.ui.sync.SyncScreen
 import com.nathargo.suivi.ui.theme.SuiviTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -76,6 +81,7 @@ private object Destinations {
     const val DETAIL = "detail/{metric}"
     const val ACTIVITY = "activity/{sessionId}"
     const val SYNC = "synchro"
+    const val SOURCES = "sources"
 
     fun detail(metric: String) = "detail/$metric"
     fun activity(sessionId: String) = "activity/$sessionId"
@@ -93,7 +99,6 @@ fun SuiviApp() {
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val currentMetric = backStackEntry?.arguments?.getString("metric")
 
     val navigate: (String) -> Unit = { route ->
         scope.launch { drawerState.close() }
@@ -115,28 +120,33 @@ fun SuiviApp() {
     val title = when (currentRoute) {
         Destinations.HOME -> "Activités"
         Destinations.PROFILE -> "Profil"
-        Destinations.SYNC -> "Synchronisation"
+        Destinations.SYNC -> "Historique de synchronisation"
+        Destinations.SOURCES -> "Sources"
         Destinations.ACTIVITY -> "Détail d'activité"
         Destinations.DETAIL -> "Historique"
         else -> "Suivi d'activité"
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        drawerContent = {
-            AppDrawer(
-                currentRoute = currentRoute,
-                currentMetric = currentMetric,
-                onClose = { scope.launch { drawerState.close() } },
-                onNavigate = navigate,
-                onOpenHealthConnectSettings = {
-                    scope.launch { drawerState.close() }
-                    openHealthConnectSettings(context)
-                },
-            )
-        },
-    ) {
-        Scaffold(
+    // Drawer miroir RTL : le panneau s'ouvre depuis le bord droit.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            drawerContent = {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    AppDrawer(
+                        currentRoute = currentRoute,
+                        onClose = { scope.launch { drawerState.close() } },
+                        onNavigate = navigate,
+                        onOpenHealthConnectSettings = {
+                            scope.launch { drawerState.close() }
+                            openHealthConnectSettings(context)
+                        },
+                    )
+                }
+            },
+        ) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Scaffold(
             topBar = {
                 TopAppBar(
                     title = { Text(title) },
@@ -178,7 +188,7 @@ fun SuiviApp() {
                     NavigationBarItem(
                         selected = currentRoute == Destinations.HOME,
                         onClick = openHome,
-                        icon = { Icon(Icons.Filled.Home, contentDescription = null) },
+                        icon = { Icon(Icons.Filled.DirectionsRun, contentDescription = null) },
                         label = { Text("Activités") },
                     )
                     NavigationBarItem(
@@ -224,6 +234,11 @@ fun SuiviApp() {
                         onOpenActivity = { sessionId -> navigate(Destinations.activity(sessionId)) },
                     )
                 }
+                composable(Destinations.SOURCES) {
+                    SourcesScreen()
+                }
+            }
+        }
             }
         }
     }
@@ -248,7 +263,6 @@ private fun openHealthConnectSettings(context: android.content.Context) {
 @Composable
 private fun AppDrawer(
     currentRoute: String?,
-    currentMetric: String?,
     onClose: () -> Unit,
     onNavigate: (String) -> Unit,
     onOpenHealthConnectSettings: () -> Unit,
@@ -261,21 +275,9 @@ private fun AppDrawer(
         )
         DrawerEntry("Activités", currentRoute == Destinations.HOME, onClose)
         DrawerEntry(
-            "Historique — Pas",
-            currentRoute == Destinations.DETAIL && currentMetric == "STEPS",
-        ) { onNavigate(Destinations.detail("STEPS")) }
-        DrawerEntry(
-            "Historique — Distance",
-            currentRoute == Destinations.DETAIL && currentMetric == "DISTANCE_KM",
-        ) { onNavigate(Destinations.detail("DISTANCE_KM")) }
-        DrawerEntry(
-            "Historique — Calories",
-            currentRoute == Destinations.DETAIL && currentMetric == "CALORIES_TOTAL",
-        ) { onNavigate(Destinations.detail("CALORIES_TOTAL")) }
-        DrawerEntry(
-            "Synchronisation",
-            currentRoute == Destinations.SYNC,
-        ) { onNavigate(Destinations.SYNC) }
+            "Sources",
+            currentRoute == Destinations.SOURCES,
+        ) { onNavigate(Destinations.SOURCES) }
         DrawerEntry("Profil", currentRoute == Destinations.PROFILE) { onNavigate(Destinations.PROFILE) }
 
         Text(
@@ -284,9 +286,9 @@ private fun AppDrawer(
             modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
         )
         NavigationDrawerItem(
-            label = { Text("Paramètres Health Connect") },
+            label = { Text("Santé Connect") },
             selected = false,
-            icon = { Icon(Icons.Filled.Sync, contentDescription = null) },
+            icon = { Icon(Icons.Filled.MonitorHeart, contentDescription = null) },
             onClick = onOpenHealthConnectSettings,
             modifier = Modifier.padding(horizontal = 12.dp),
         )

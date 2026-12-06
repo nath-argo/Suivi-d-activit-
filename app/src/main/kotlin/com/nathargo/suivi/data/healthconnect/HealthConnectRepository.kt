@@ -314,6 +314,72 @@ class HealthConnectRepository @Inject constructor(
         }.getOrDefault(emptyList())
     }
 
+    /** Totaux écrits par chaque source (dataOrigin) — écran Sources (CDC §4.6). */
+    data class SourceTotals(
+        val dataOrigin: String,
+        val steps: Long,
+        val distanceKm: Double,
+        val activeKcal: Double,
+        val totalKcal: Double,
+        val recordCount: Int,
+        val lastWriteMillis: Long,
+    )
+
+    /**
+     * Somme des enregistrements écrits par chaque application dans Santé
+     * Connect sur les [days] derniers jours, par type. Lecture seule.
+     */
+    suspend fun readSourceTotals(days: Int): List<SourceTotals> {
+        val end = Instant.now()
+        val filter = TimeRangeFilter.between(end.minus(days.toLong(), ChronoUnit.DAYS), end)
+        val client = HealthConnectClient.getOrCreate(context)
+
+        class Acc {
+            var steps: Long = 0L
+            var distanceKm: Double = 0.0
+            var activeKcal: Double = 0.0
+            var totalKcal: Double = 0.0
+            var count: Int = 0
+            var last: Long = 0L
+        }
+        val acc = LinkedHashMap<String, Acc>()
+
+        suspend fun <T : androidx.health.connect.client.records.Record> collect(
+            recordClass: kotlin.reflect.KClass<T>,
+            valueOf: (T) -> Double,
+            addTo: (Acc, Double) -> Unit,
+        ) {
+            runCatching {
+                client.readRecords(ReadRecordsRequest(recordClass, timeRangeFilter = filter)).records
+            }.onFailure {
+                SuiviLog.w(TAG, "lecture sources (${recordClass.simpleName}) impossible : ${it.message}")
+            }.getOrDefault(emptyList()).forEach { record ->
+                val origin = record.metadata.dataOrigin.packageName
+                val entry = acc.getOrPut(origin) { Acc() }
+                addTo(entry, valueOf(record))
+                entry.count += 1
+                entry.last = maxOf(entry.last, record.metadata.lastModifiedTime.toEpochMilli())
+            }
+        }
+
+        collect(StepsRecord::class, { it.count.toDouble() }) { a, v -> a.steps += v.toLong() }
+        collect(DistanceRecord::class, { it.distance.inKilometers }) { a, v -> a.distanceKm += v }
+        collect(ActiveCaloriesBurnedRecord::class, { it.energy.inKilocalories }) { a, v -> a.activeKcal += v }
+        collect(TotalCaloriesBurnedRecord::class, { it.energy.inKilocalories }) { a, v -> a.totalKcal += v }
+
+        return acc.map { (origin, entry) ->
+            SourceTotals(
+                dataOrigin = origin,
+                steps = entry.steps,
+                distanceKm = entry.distanceKm,
+                activeKcal = entry.activeKcal,
+                totalKcal = entry.totalKcal,
+                recordCount = entry.count,
+                lastWriteMillis = entry.last,
+            )
+        }.sortedByDescending { it.steps + (it.distanceKm * 1000) + (it.totalKcal * 10) }
+    }
+
     private companion object {
         const val TAG = "HealthConnect"
     }

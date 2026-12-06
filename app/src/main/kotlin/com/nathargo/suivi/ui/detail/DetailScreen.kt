@@ -1,8 +1,11 @@
 package com.nathargo.suivi.ui.detail
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
@@ -18,6 +22,7 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DatePickerDialog
@@ -36,8 +41,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nathargo.suivi.domain.activity.ActivityType
@@ -114,54 +123,93 @@ fun DetailScreen(
         }
 
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLarge,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.7f),
+                ),
+            ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (state.isHourly) {
-                        val hourly = state.dayDetail?.hourly.orEmpty()
-                        BarChart(
-                            buckets = hourly.map { slot ->
-                                StatsAggregation.Bucket(
-                                    label = slot.label,
-                                    value = slot.value,
-                                    days = 1,
-                                    hasData = slot.hasData,
-                                    anchorDate = state.anchor,
-                                )
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(180.dp),
-                        )
-                        state.dayDetail?.hourlyNote?.let {
-                            Text(
-                                it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    val chartKey = ChartKey(state.metric, state.period, state.anchor)
+                    // Swipe horizontal : période précédente / suivante (style pager).
+                    Box(
+                        modifier = Modifier.pointerInput(chartKey) {
+                            var totalDrag = 0f
+                            detectHorizontalDragGestures(
+                                onDragStart = { totalDrag = 0f },
+                                onDragEnd = {
+                                    when {
+                                        totalDrag > 110f -> viewModel.shiftAnchor(-1)
+                                        totalDrag < -110f -> viewModel.shiftAnchor(1)
+                                    }
+                                },
+                            ) { change, dragAmount ->
+                                totalDrag += dragAmount
+                                change.consume()
+                            }
+                        },
+                    ) {
+                        if (state.isHourly) {
+                            val hourly = state.dayDetail?.hourly.orEmpty()
+                            BarChart(
+                                buckets = hourly.map { slot ->
+                                    StatsAggregation.Bucket(
+                                        label = slot.label,
+                                        value = slot.value,
+                                        days = 1,
+                                        hasData = slot.hasData,
+                                        anchorDate = state.anchor,
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(180.dp),
+                                animationKey = chartKey,
+                                timeAxis = true,
+                            )
+                        } else {
+                            BarChart(
+                                buckets = state.buckets,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(180.dp),
+                                onBarClick = { index ->
+                                    viewModel.openDrillDown(state.buckets[index].anchorDate)
+                                },
+                                labels = state.period != Period.YEAR,
+                                animationKey = chartKey,
                             )
                         }
-                    } else {
-                        BarChart(
-                            buckets = state.buckets,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(180.dp),
-                            onBarClick = { index ->
-                                viewModel.openDrillDown(state.buckets[index].anchorDate)
-                            },
-                            labels = state.period != Period.YEAR,
+                    }
+                    state.dayDetail?.hourlyNote?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Text(
-                        "Total : %s %s · Moyenne : %s %s".format(
-                            Locale.FRANCE,
-                            formatValue(state.total, state.metric),
-                            state.metric.unitLabel,
-                            formatValue(state.averagePerDay, state.metric),
-                            state.metric.unitLabel,
-                        ) + (if (state.period != Period.DAY) "/jour" else ""),
+                        if (state.period == Period.DAY) {
+                            "Total : %s %s · Moyenne : %s %s/30 min".format(
+                                Locale.FRANCE,
+                                formatValue(state.total, state.metric),
+                                state.metric.unitLabel,
+                                formatValue(state.total / 48.0, state.metric),
+                                state.metric.unitLabel,
+                            )
+                        } else {
+                            "Total : %s %s · Moyenne : %s %s/jour".format(
+                                Locale.FRANCE,
+                                formatValue(state.total, state.metric),
+                                state.metric.unitLabel,
+                                formatValue(state.averagePerDay, state.metric),
+                                state.metric.unitLabel,
+                            )
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(
@@ -284,13 +332,17 @@ private fun PeriodSelector(
     }
 }
 
-/** Vue calendrier du mois (style Google Fit) : jours avec donnée surlignés, clic → vue jour. */
+/**
+ * Vue calendrier du mois (style Google Fit) : le jour est entouré d'une bulle
+ * dont le diamètre grandit avec la valeur du jour (0 = pas de bulle).
+ */
 @Composable
 private fun MonthCalendarCard(
     weeks: List<List<LocalDate?>>,
     values: Map<LocalDate, Double>,
     onDayClick: (LocalDate) -> Unit,
 ) {
+    val maxValue = values.values.maxOrNull() ?: 0.0
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Calendrier", style = MaterialTheme.typography.titleMedium)
@@ -306,17 +358,14 @@ private fun MonthCalendarCard(
             weeks.forEach { week ->
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     week.forEach { day ->
-                        val hasData = day != null && (values[day] ?: 0.0) > 0.0
+                        val value = day?.let { values[it] ?: 0.0 } ?: 0.0
                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                             if (day != null) {
-                                Text(
-                                    "${day.dayOfMonth}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier
-                                        .clickable { onDayClick(day) }
-                                        .padding(4.dp),
-                                    color = if (hasData) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontWeight = if (hasData) FontWeight.Bold else null,
+                                CalendarDayBubble(
+                                    day = day,
+                                    value = value,
+                                    maxValue = maxValue,
+                                    onClick = { onDayClick(day) },
                                 )
                             }
                         }
@@ -324,11 +373,43 @@ private fun MonthCalendarCard(
                 }
             }
             Text(
-                "En couleur : jours avec données. Cliquez sur un jour pour ouvrir son détail.",
+                "Taille de la bulle = valeur du jour. Cliquez sur un jour pour ouvrir son détail.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+@Composable
+private fun CalendarDayBubble(
+    day: LocalDate,
+    value: Double,
+    maxValue: Double,
+    onClick: () -> Unit,
+) {
+    val ratio = if (maxValue > 0.0 && value > 0.0) (value / maxValue).coerceIn(0.3, 1.0) else 0.0
+    val bubbleSize = (20 + 24 * ratio).dp
+    Box(
+        modifier = Modifier
+            .size(bubbleSize)
+            .clip(CircleShape)
+            .background(
+                if (ratio > 0.0) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.25f + 0.35f * ratio.toFloat())
+                } else {
+                    Color.Transparent
+                },
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "${day.dayOfMonth}",
+            fontSize = 11.sp,
+            color = if (ratio > 0.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (ratio > 0.0) FontWeight.Bold else null,
+        )
     }
 }
 
@@ -341,7 +422,7 @@ private fun DaySourcesCard(
     val dayDetail = state.dayDetail ?: return
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Sources des données", style = MaterialTheme.typography.titleMedium)
+            Text("Détail de la journée", style = MaterialTheme.typography.titleMedium)
 
             when (state.metric) {
                 StatMetric.STEPS -> {
@@ -356,8 +437,7 @@ private fun DaySourcesCard(
                     dayDetail.laps.forEach { lap ->
                         Text(
                             formatTimeRange(lap.startMillis, lap.endMillis) +
-                                " · %,d pas".format(Locale.FRANCE, lap.steps) +
-                                (if (lap.origin.isNotBlank()) " · ${originLabel(lap.origin)}" else ""),
+                                " · %,d pas".format(Locale.FRANCE, lap.steps),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -370,7 +450,8 @@ private fun DaySourcesCard(
                             detail = session.timeRangeText + " · " + session.valueText +
                                 (if (session.steps > 0) " · %,d pas".format(Locale.FRANCE, session.steps) else "") +
                                 (if (session.avgSpeedKmh > 0.0) " · %.1f km/h".format(Locale.FRANCE, session.avgSpeedKmh) else "") +
-                                " · " + originLabel(session.origin),
+                                " · source : " + originLabel(session.origin),
+                            highlight = session.type.isSport,
                             clickable = session.sessionId != null && session.type != ActivityType.WALKING,
                             onClick = { session.sessionId?.let(onOpenActivity) },
                         )
@@ -383,13 +464,20 @@ private fun DaySourcesCard(
                             onClick = {},
                         )
                     }
-                    if (dayDetail.sessions.isEmpty() && dayDetail.phoneWalkText == null) {
+                    if (dayDetail.sessions.isEmpty() && dayDetail.phoneWalkText == null &&
+                        (state.metric == StatMetric.STEPS && dayDetail.laps.isEmpty())
+                    ) {
                         Text(
-                            "Aucune source détaillée pour ce jour.",
+                            "Aucune donnée détaillée pour ce jour.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    Text(
+                        "Total du jour : " + formatValue(state.total, state.metric) + " " + state.metric.unitLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
                 }
             }
         }
@@ -402,6 +490,7 @@ private fun SessionLine(
     detail: String,
     clickable: Boolean,
     onClick: () -> Unit,
+    highlight: Boolean = false,
 ) {
     Column(
         modifier = Modifier
@@ -409,7 +498,12 @@ private fun SessionLine(
             .then(if (clickable) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(vertical = 6.dp, horizontal = 4.dp),
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (highlight) FontWeight.Bold else null,
+        )
         Text(
             detail,
             style = MaterialTheme.typography.bodySmall,
@@ -418,12 +512,9 @@ private fun SessionLine(
     }
 }
 
-/** dataOrigin Health Connect → libellé court (paquet final). */
-internal fun originLabel(packageName: String): String {
-    val trimmed = packageName.trim()
-    if (trimmed.isEmpty()) return "inconnue"
-    return trimmed.substringAfterLast('.', "").ifBlank { trimmed }
-}
+/** dataOrigin Health Connect → libellé d'application (cf. OriginLabels). */
+internal fun originLabel(packageName: String): String =
+    com.nathargo.suivi.ui.common.OriginLabels.label(packageName)
 
 private fun formatTimeRange(startMillis: Long, endMillis: Long): String {
     val formatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
