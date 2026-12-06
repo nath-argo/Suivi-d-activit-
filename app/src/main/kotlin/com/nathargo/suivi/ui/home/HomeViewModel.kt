@@ -9,6 +9,7 @@ import com.nathargo.suivi.data.profile.ProfileRepository
 import com.nathargo.suivi.data.steps.DailyStepsRepository
 import com.nathargo.suivi.data.steps.StepSensorState
 import com.nathargo.suivi.domain.calories.Bmr
+import com.nathargo.suivi.domain.calories.ContinuousWalk
 import com.nathargo.suivi.domain.model.Profile
 import com.nathargo.suivi.domain.steps.StepMetrics
 import com.nathargo.suivi.log.SuiviLog
@@ -26,10 +27,14 @@ data class HomeUiState(
     val profile: Profile? = null,
     val steps: Int = 0,
     val sensorState: StepSensorState = StepSensorState.Unavailable,
-    val estimatedDistanceKm: Double = 0.0,
+    val totalDistanceKm: Double = 0.0,
+    val continuousDistanceKm: Double = 0.0,
+    val continuousDurationMinutes: Double = 0.0,
     val bmrKcalPerDay: Double? = null,
     val grossKcal: Double = 0.0,
     val netKcal: Double = 0.0,
+    val continuousGrossKcal: Double = 0.0,
+    val continuousNetKcal: Double = 0.0,
     val sessionState: WalkSessionState = WalkSessionState.Idle,
     val summaries: List<WalkSummary> = emptyList(),
 )
@@ -50,16 +55,30 @@ class HomeViewModel @Inject constructor(
         walkSessionRepository.todaySummaries,
         refresh,
     ) { stepsState, profile, sessionState, summaries, _ ->
+        val sessionSteps = summaries.sumOf { it.steps }
+        val continuousSteps = (stepsState.steps - sessionSteps).coerceAtLeast(0)
+        val continuous = if (profile != null && continuousSteps > 0) {
+            ContinuousWalk.estimate(
+                steps = continuousSteps,
+                strideMeters = StepMetrics.strideMeters(profile.heightCm),
+                weightKg = profile.weightKg,
+                bmrPerHour = Bmr.hourly(profile),
+            )
+        } else {
+            null
+        }
         HomeUiState(
             profile = profile,
             steps = stepsState.steps,
             sensorState = stepsState.sensorState,
-            estimatedDistanceKm = profile?.let {
-                StepMetrics.distanceKm(stepsState.steps, it.heightCm)
-            } ?: 0.0,
+            totalDistanceKm = summaries.sumOf { it.distanceKm } + (continuous?.distanceKm ?: 0.0),
+            continuousDistanceKm = continuous?.distanceKm ?: 0.0,
+            continuousDurationMinutes = continuous?.durationMinutes ?: 0.0,
             bmrKcalPerDay = profile?.let { Bmr.daily(it) },
-            grossKcal = summaries.sumOf { it.grossKcal },
-            netKcal = summaries.sumOf { it.netKcal },
+            grossKcal = summaries.sumOf { it.grossKcal } + (continuous?.grossKcal ?: 0.0),
+            netKcal = summaries.sumOf { it.netKcal } + (continuous?.netKcal ?: 0.0),
+            continuousGrossKcal = continuous?.grossKcal ?: 0.0,
+            continuousNetKcal = continuous?.netKcal ?: 0.0,
             sessionState = sessionState,
             summaries = summaries,
         )

@@ -21,11 +21,12 @@ data class ProfileFormState(
     val ageYears: String = "",
     val sex: Sex = Sex.MALE,
     val bodyFatPercent: String = "",
+    val musclePercent: String = "",
+    val boneMassKg: String = "",
+    val waterPercent: String = "",
     val saved: Boolean = false,
     val error: String? = null,
-) {
-    val bodyFatOptional: Boolean get() = bodyFatPercent.isBlank()
-}
+)
 
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
@@ -47,6 +48,9 @@ class ProfileViewModel @Inject constructor(
                 ageYears = saved.ageYears.toString(),
                 sex = saved.sex,
                 bodyFatPercent = saved.bodyFatPercent?.let { format(it) } ?: "",
+                musclePercent = saved.musclePercent?.let { format(it) } ?: "",
+                boneMassKg = saved.boneMassKg?.let { format(it) } ?: "",
+                waterPercent = saved.waterPercent?.let { format(it) } ?: "",
             )
         } else {
             current
@@ -67,6 +71,12 @@ class ProfileViewModel @Inject constructor(
 
     fun onBodyFatChange(value: String) = form.update { it.copy(bodyFatPercent = value.filterNumeric(), saved = false, error = null) }
 
+    fun onMuscleChange(value: String) = form.update { it.copy(musclePercent = value.filterNumeric(), saved = false, error = null) }
+
+    fun onBoneMassChange(value: String) = form.update { it.copy(boneMassKg = value.filterNumeric(), saved = false, error = null) }
+
+    fun onWaterChange(value: String) = form.update { it.copy(waterPercent = value.filterNumeric(), saved = false, error = null) }
+
     fun save() {
         val current = form.value
         val profile = runCatching {
@@ -76,6 +86,12 @@ class ProfileViewModel @Inject constructor(
                 ageYears = current.ageYears.toInt(),
                 sex = current.sex,
                 bodyFatPercent = current.bodyFatPercent.takeIf { it.isNotBlank() }
+                    ?.replace(',', '.')?.toDouble(),
+                musclePercent = current.musclePercent.takeIf { it.isNotBlank() }
+                    ?.replace(',', '.')?.toDouble(),
+                boneMassKg = current.boneMassKg.takeIf { it.isNotBlank() }
+                    ?.replace(',', '.')?.toDouble(),
+                waterPercent = current.waterPercent.takeIf { it.isNotBlank() }
                     ?.replace(',', '.')?.toDouble(),
             )
         }.getOrElse { error ->

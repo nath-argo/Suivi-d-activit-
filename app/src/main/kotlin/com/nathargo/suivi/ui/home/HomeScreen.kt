@@ -7,10 +7,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,7 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -107,15 +104,19 @@ fun HomeScreen(
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 MetricTile(
-                    title = "Pas",
+                    title = "Pas du jour",
                     value = "%,d pas".format(Locale.FRANCE, state.steps),
                     provenance = "Téléphone (podomètre)",
                     modifier = Modifier.weight(1f),
                 )
                 MetricTile(
-                    title = "Distance estimée",
-                    value = "%.2f km".format(Locale.FRANCE, state.estimatedDistanceKm),
-                    provenance = "Téléphone (pas × foulée)",
+                    title = "Distance du jour",
+                    value = "%.2f km".format(Locale.FRANCE, state.totalDistanceKm),
+                    provenance = if (state.continuousDistanceKm > 0.0) {
+                        "Sorties + estimation téléphone (pas × foulée)"
+                    } else {
+                        "Téléphone (pas × foulée)"
+                    },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -140,10 +141,36 @@ fun HomeScreen(
                         state.grossKcal,
                         state.netKcal,
                     ),
-                    provenance = "Calcul app (MET × poids, segments 5 min)",
+                    provenance = "Estimation continue (MET 3,3 à 4,5 km/h) + sorties (segments 5 min)",
                     modifier = Modifier.weight(1f),
                 )
             }
+        }
+
+        item {
+            if (state.continuousDistanceKm > 0.0) {
+                Text(
+                    "Estimation continue : %.2f km en %.0f min de marche " +
+                        "(brut %.0f / net %.0f kcal), pas hors sorties enregistrées.".format(
+                            Locale.FRANCE,
+                            state.continuousDistanceKm,
+                            state.continuousDurationMinutes,
+                            state.continuousGrossKcal,
+                            state.continuousNetKcal,
+                        ),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+
+        item {
+            Text(
+                "Les pas sont comptés à partir de l'installation de l'app : le podomètre du " +
+                    "téléphone ne fournit pas d'historique. L'import Health Connect (historique " +
+                    "complet multi-apps) arrive en V1.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         item {
@@ -246,8 +273,9 @@ private fun WalkSummaryCard(summary: WalkSummary) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                "%.1f min · %.2f km · %s".format(
+                "%,d pas · %.1f min · %.2f km · %s".format(
                     Locale.FRANCE,
+                    summary.steps,
                     summary.durationMinutes,
                     summary.distanceKm,
                     summary.kind.label,

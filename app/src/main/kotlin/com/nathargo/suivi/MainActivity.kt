@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -56,7 +57,7 @@ fun SuiviApp() {
                     selected = currentRoute == Destinations.HOME,
                     onClick = {
                         navController.navigate(Destinations.HOME) {
-                            popUpTo(Destinations.HOME) { saveState = true }
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                             launchSingleTop = true
                             restoreState = true
                         }
@@ -68,7 +69,7 @@ fun SuiviApp() {
                     selected = currentRoute == Destinations.PROFILE,
                     onClick = {
                         navController.navigate(Destinations.PROFILE) {
-                            popUpTo(Destinations.HOME) { saveState = true }
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                             launchSingleTop = true
                             restoreState = true
                         }

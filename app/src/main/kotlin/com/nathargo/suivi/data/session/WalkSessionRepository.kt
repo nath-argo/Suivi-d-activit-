@@ -35,6 +35,7 @@ enum class DistanceSource(val label: String) {
 
 data class WalkSummary(
     val durationMinutes: Double,
+    val steps: Int,
     val distanceKm: Double,
     val grossKcal: Double,
     val netKcal: Double,
@@ -196,6 +197,11 @@ class WalkSessionRepository @Inject constructor(
             strideDistanceKm > 0.0 -> strideDistanceKm to DistanceSource.TELEPHONE
             else -> 0.0 to DistanceSource.NONE
         }
+        val steps = if (samples.size >= 2) {
+            max(0, samples.last().cumulativeSteps - samples.first().cumulativeSteps)
+        } else {
+            0
+        }
 
         val segments = if (samples.isNotEmpty()) {
             WalkSegmentFactory.fromSamples(
@@ -215,6 +221,7 @@ class WalkSessionRepository @Inject constructor(
         val averageSpeed = if (durationMinutes > 0.0) distanceKm / (durationMinutes / 60.0) else 0.0
         return WalkSummary(
             durationMinutes = durationMinutes,
+            steps = steps,
             distanceKm = distanceKm,
             grossKcal = totals.grossKcal,
             netKcal = totals.netKcal,

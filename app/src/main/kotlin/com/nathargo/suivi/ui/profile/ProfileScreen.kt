@@ -96,6 +96,33 @@ fun ProfileScreen(
             modifier = Modifier.fillMaxWidth(),
         )
 
+        OutlinedTextField(
+            value = state.musclePercent,
+            onValueChange = viewModel::onMuscleChange,
+            label = { Text("% de masse musculaire (optionnel)") },
+            supportingText = { Text("Info V0 : stocké, pas encore utilisé dans les calculs.") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        OutlinedTextField(
+            value = state.boneMassKg,
+            onValueChange = viewModel::onBoneMassChange,
+            label = { Text("Masse osseuse en kg (optionnel)") },
+            supportingText = { Text("Info V0 : stockée, pas encore utilisée dans les calculs.") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        OutlinedTextField(
+            value = state.waterPercent,
+            onValueChange = viewModel::onWaterChange,
+            label = { Text("% d'eau (optionnel)") },
+            supportingText = { Text("Info V0 : stocké, pas encore utilisé dans les calculs.") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
         state.error?.let {
             Text(
                 it,

@@ -34,6 +34,9 @@ class ProfileRepository @Inject constructor(
         val age = intPreferencesKey("age_ans")
         val sex = stringPreferencesKey("sexe")
         val bodyFat = doublePreferencesKey("masse_grasse_pct")
+        val muscle = doublePreferencesKey("masse_musculaire_pct")
+        val boneMass = doublePreferencesKey("masse_osseuse_kg")
+        val water = doublePreferencesKey("eau_pct")
     }
 
     val profile: Flow<Profile?> = context.profileDataStore.data
@@ -60,6 +63,9 @@ class ProfileRepository @Inject constructor(
                         ageYears = age,
                         sex = Sex.valueOf(sex),
                         bodyFatPercent = prefs[Keys.bodyFat],
+                        musclePercent = prefs[Keys.muscle],
+                        boneMassKg = prefs[Keys.boneMass],
+                        waterPercent = prefs[Keys.water],
                     )
                 }.onFailure {
                     SuiviLog.e(TAG, "profil persisté invalide, ignoré", it)
@@ -75,6 +81,9 @@ class ProfileRepository @Inject constructor(
                 prefs[Keys.age] = profile.ageYears
                 prefs[Keys.sex] = profile.sex.name
                 profile.bodyFatPercent?.let { prefs[Keys.bodyFat] = it } ?: prefs.remove(Keys.bodyFat)
+                profile.musclePercent?.let { prefs[Keys.muscle] = it } ?: prefs.remove(Keys.muscle)
+                profile.boneMassKg?.let { prefs[Keys.boneMass] = it } ?: prefs.remove(Keys.boneMass)
+                profile.waterPercent?.let { prefs[Keys.water] = it } ?: prefs.remove(Keys.water)
             }
             SuiviLog.i(TAG, "profil enregistré (poids=${profile.weightKg} kg, MG=${profile.bodyFatPercent ?: "non renseigné"})")
         } catch (io: IOException) {
