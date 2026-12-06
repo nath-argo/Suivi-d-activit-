@@ -1,0 +1,169 @@
+package com.nathargo.suivi.data.sync
+
+import androidx.room.withTransaction
+import com.nathargo.suivi.data.db.ActivitySessionEntity
+import com.nathargo.suivi.data.db.SyncRecordEntity
+import com.nathargo.suivi.data.db.SuiviDatabase
+import com.nathargo.suivi.data.healthconnect.HealthConnectRepository
+import com.nathargo.suivi.data.profile.ProfileRepository
+import com.nathargo.suivi.data.stats.DailyStatsRepository
+import com.nathargo.suivi.domain.activity.ActivityType
+import com.nathargo.suivi.domain.history.DailyStats
+import com.nathargo.suivi.log.SuiviLog
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * Synchronisation automatique Health Connect (V0.2.3) : agrégats journaliers,
+ * sessions d'activité, journal de synchro, pré-remplissage du profil et jour
+ * courant. Idempotente (clés upsert), jamais fatale, relançable à la demande.
+ */
+@Singleton
+class SyncManager @Inject constructor(
+    private val database: SuiviDatabase,
+    private val healthConnectRepository: HealthConnectRepository,
+    private val statsRepository: DailyStatsRepository,
+    private val activitySessionRepository: ActivitySessionRepository,
+    private val syncLogRepository: SyncLogRepository,
+    private val profileRepository: ProfileRepository,
+) {
+    data class SyncState(
+        val running: Boolean = false,
+        val lastSyncMillis: Long? = null,
+        val importedDays: Int? = null,
+        val importedSessions: Int? = null,
+        val error: String? = null,
+        val available: Boolean = true,
+        val permissionsGranted: Boolean = false,
+    )
+
+    private val stateFlow = MutableStateFlow(SyncState())
+    val state: StateFlow<SyncState> = stateFlow.asStateFlow()
+
+    private val mutex = Mutex()
+
+    suspend fun syncNow(days: Int = 60) {
+        mutex.withLock {
+            val available = healthConnectRepository.isAvailable()
+            val granted = if (available) healthConnectRepository.hasAllPermissions() else false
+            stateFlow.update { it.copy(available = available, permissionsGranted = granted) }
+            if (!available || !granted) {
+                SuiviLog.i(TAG, "synchro ignorée : disponible=$available, permissions=$granted")
+                return
+            }
+            stateFlow.update { it.copy(running = true, error = null) }
+            runCatching {
+                val importedStats = statsRepository.importHealthConnectHistory(days)
+                val today = LocalDate.now()
+                val sessions = healthConnectRepository.readSessions(today.minusDays(days.toLong()), today)
+                val sessionEntities = sessions.map { activitySessionRepository.toEntity(it) }
+                val records = buildDailyRecords(importedStats) + buildSessionRecords(sessionEntities)
+                database.withTransaction {
+                    activitySessionRepository.upsertAll(sessionEntities)
+                    syncLogRepository.upsertAll(records)
+                }
+                prefillProfile()
+                statsRepository.refreshTodayFromHealthConnect()
+                sessions.size to importedStats.size
+            }.onSuccess { (sessionCount, dayCount) ->
+                stateFlow.update {
+                    it.copy(
+                        running = false,
+                        lastSyncMillis = System.currentTimeMillis(),
+                        importedDays = dayCount,
+                        importedSessions = sessionCount,
+                        error = null,
+                    )
+                }
+                SuiviLog.i(TAG, "synchro terminée : $dayCount jours, $sessionCount sessions")
+            }.onFailure { error ->
+                SuiviLog.e(TAG, "échec de la synchronisation Health Connect", error)
+                stateFlow.update {
+                    it.copy(running = false, error = error.message ?: "Erreur de synchronisation")
+                }
+            }
+        }
+    }
+
+    /** Journal des agrégats journaliers : une ligne par type et par journée. */
+    private fun buildDailyRecords(stats: List<DailyStats>): List<SyncRecordEntity> {
+        val zone = ZoneId.systemDefault()
+        return stats.flatMap { day ->
+            val dayIso = day.date.toString()
+            val startMillis = day.date.atStartOfDay(zone).toInstant().toEpochMilli()
+            val endMillis = day.date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            listOf(
+                SyncRecordEntity(
+                    uid = "STEPS|$dayIso",
+                    type = SyncRecordType.STEPS.name,
+                    day = dayIso,
+                    startMillis = startMillis,
+                    endMillis = endMillis,
+                    valueText = "%,d pas".format(Locale.FRANCE, day.steps),
+                    dataOrigin = AGGREGATE_ORIGIN,
+                ),
+                SyncRecordEntity(
+                    uid = "DISTANCE|$dayIso",
+                    type = SyncRecordType.DISTANCE.name,
+                    day = dayIso,
+                    startMillis = startMillis,
+                    endMillis = endMillis,
+                    valueText = "%.2f km".format(Locale.FRANCE, day.distanceKm),
+                    dataOrigin = AGGREGATE_ORIGIN,
+                ),
+                SyncRecordEntity(
+                    uid = "CALORIES|$dayIso",
+                    type = SyncRecordType.CALORIES.name,
+                    day = dayIso,
+                    startMillis = startMillis,
+                    endMillis = endMillis,
+                    valueText = "%.0f kcal (total)".format(Locale.FRANCE, day.totalKcal),
+                    dataOrigin = AGGREGATE_ORIGIN,
+                ),
+            )
+        }
+    }
+
+    /** Journal des sessions : une ligne par session importée. */
+    private fun buildSessionRecords(sessions: List<ActivitySessionEntity>): List<SyncRecordEntity> =
+        sessions.map { session ->
+            val type = runCatching { ActivityType.valueOf(session.typeName) }.getOrDefault(ActivityType.OTHER)
+            val minutes = (session.endMillis - session.startMillis) / 60000
+            SyncRecordEntity(
+                uid = "SESSION|${session.id}",
+                type = SyncRecordType.SESSION.name,
+                day = session.day,
+                startMillis = session.startMillis,
+                endMillis = session.endMillis,
+                valueText = type.label + (session.title.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") +
+                    " · $minutes min",
+                dataOrigin = session.dataOrigin,
+            )
+        }
+
+    /** Pré-remplit poids / taille / masse grasse depuis Health Connect si absents du profil. */
+    private suspend fun prefillProfile() {
+        val measurements = healthConnectRepository.readLatestBodyMeasurements() ?: return
+        profileRepository.prefillFromHealthConnect(
+            weightKg = measurements.weightKg,
+            heightCm = measurements.heightCm,
+            bodyFatPercent = measurements.bodyFatPercent,
+        )
+    }
+
+    private companion object {
+        const val TAG = "SyncManager"
+
+        /** Les agrégats journaliers mélangent toutes les provenances : origine générique tracée. */
+        const val AGGREGATE_ORIGIN = "health-connect"
+    }
+}

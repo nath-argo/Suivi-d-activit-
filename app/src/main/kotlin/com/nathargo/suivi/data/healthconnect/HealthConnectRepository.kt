@@ -172,6 +172,148 @@ class HealthConnectRepository @Inject constructor(
         }.getOrNull()
     }
 
+    /** Session brute avec ses agrégats par plage horaire (lecture seule). */
+    data class SessionRaw(
+        val id: String,
+        val dataOrigin: String,
+        val exerciseTypeCode: Int,
+        val title: String,
+        val startMillis: Long,
+        val endMillis: Long,
+        val distanceKm: Double,
+        val activeKcal: Double,
+        val totalKcal: Double,
+        val steps: Int,
+        val avgSpeedKmh: Double,
+    )
+
+    /**
+     * Sessions d'activité [from ; to] inclus, avec distance / calories / pas
+     * agrégés sur la plage de chaque session. Un échec d'agrégat laisse tomber
+     * la session sans casser l'import (jamais fatal).
+     */
+    suspend fun readSessions(from: LocalDate, to: LocalDate): List<SessionRaw> {
+        val client = HealthConnectClient.getOrCreate(context)
+        val start = from.atStartOfDay()
+        val end = to.plusDays(1).atStartOfDay()
+        val sessions = runCatching {
+            client.readRecords(
+                ReadRecordsRequest(ExerciseSessionRecord::class, timeRangeFilter = TimeRangeFilter.between(start, end)),
+            ).records
+        }.onFailure {
+            SuiviLog.e(TAG, "lecture des sessions Health Connect impossible", it)
+        }.getOrDefault(emptyList())
+
+        return sessions.mapNotNull { session ->
+            runCatching {
+                val aggregate = client.aggregate(
+                    AggregateRequest(
+                        metrics = setOf(
+                            StepsRecord.COUNT_TOTAL,
+                            DistanceRecord.DISTANCE_TOTAL,
+                            ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL,
+                            TotalCaloriesBurnedRecord.ENERGY_TOTAL,
+                        ),
+                        timeRangeFilter = TimeRangeFilter.between(session.startTime, session.endTime),
+                    ),
+                )
+                val distanceKm = aggregate[DistanceRecord.DISTANCE_TOTAL]?.inKilometers ?: 0.0
+                val activeKcal = aggregate[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories ?: 0.0
+                val totalKcal = aggregate[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories ?: 0.0
+                val steps = (aggregate[StepsRecord.COUNT_TOTAL] ?: 0L).toInt()
+                val durationMinutes =
+                    (session.endTime.toEpochMilli() - session.startTime.toEpochMilli()) / 60000.0
+                SessionRaw(
+                    id = session.metadata.id,
+                    dataOrigin = session.metadata.dataOrigin.packageName,
+                    exerciseTypeCode = session.exerciseType,
+                    title = session.title ?: "",
+                    startMillis = session.startTime.toEpochMilli(),
+                    endMillis = session.endTime.toEpochMilli(),
+                    distanceKm = distanceKm,
+                    activeKcal = activeKcal,
+                    totalKcal = totalKcal,
+                    steps = steps,
+                    avgSpeedKmh = if (durationMinutes > 0.0 && distanceKm > 0.0) {
+                        distanceKm / (durationMinutes / 60.0)
+                    } else {
+                        0.0
+                    },
+                )
+            }.onFailure { failure ->
+                SuiviLog.w(TAG, "agrégat de session impossible (${session.metadata.id}) : ${failure.message}")
+            }.getOrNull()
+        }
+    }
+
+    /** Plage d'un enregistrement brut avec sa valeur. */
+    data class SpanRaw(
+        val startMillis: Long,
+        val endMillis: Long,
+        val value: Double,
+        val dataOrigin: String,
+    )
+
+    /** Timeline brute d'une journée : pas, distance, calories actives et totales. */
+    data class DayTimeline(
+        val stepSpans: List<SpanRaw> = emptyList(),
+        val distanceSpans: List<SpanRaw> = emptyList(),
+        val activeCalorieSpans: List<SpanRaw> = emptyList(),
+        val totalCalorieSpans: List<SpanRaw> = emptyList(),
+    )
+
+    /**
+     * Enregistrements bruts d'une journée (pour les barres horaires et les laps
+     * de pas de la vue Jour). Chaque type est lu indépendamment, jamais fatal.
+     */
+    suspend fun readDayTimeline(date: LocalDate): DayTimeline {
+        val client = HealthConnectClient.getOrCreate(context)
+        val filter = TimeRangeFilter.between(date.atStartOfDay(), date.plusDays(1).atStartOfDay())
+
+        suspend fun <T : androidx.health.connect.client.records.Record> readSpans(
+            recordClass: kotlin.reflect.KClass<T>,
+            startTimeOf: (T) -> java.time.Instant,
+            endTimeOf: (T) -> java.time.Instant,
+            valueOf: (T) -> Double,
+        ): List<SpanRaw> = runCatching {
+            client.readRecords(ReadRecordsRequest(recordClass, timeRangeFilter = filter))
+                .records
+                .map { record ->
+                    SpanRaw(
+                        startMillis = startTimeOf(record).toEpochMilli(),
+                        endMillis = endTimeOf(record).toEpochMilli(),
+                        value = valueOf(record),
+                        dataOrigin = record.metadata.dataOrigin.packageName,
+                    )
+                }
+        }.onFailure {
+            SuiviLog.w(TAG, "lecture timeline $date (${recordClass.simpleName}) impossible : ${it.message}")
+        }.getOrDefault(emptyList())
+
+        return DayTimeline(
+            stepSpans = readSpans(StepsRecord::class, { it.startTime }, { it.endTime }, { it.count.toDouble() }),
+            distanceSpans = readSpans(DistanceRecord::class, { it.startTime }, { it.endTime }, { it.distance.inKilometers }),
+            activeCalorieSpans = readSpans(ActiveCaloriesBurnedRecord::class, { it.startTime }, { it.endTime }, { it.energy.inKilocalories }),
+            totalCalorieSpans = readSpans(TotalCaloriesBurnedRecord::class, { it.startTime }, { it.endTime }, { it.energy.inKilocalories }),
+        )
+    }
+
+    /** Provenances (dataOrigin) ayant écrit des pas sur les [days] derniers jours. */
+    suspend fun readStepDataOrigins(days: Int): List<String> {
+        val end = Instant.now()
+        val filter = TimeRangeFilter.between(end.minus(days.toLong(), ChronoUnit.DAYS), end)
+        return runCatching {
+            HealthConnectClient.getOrCreate(context)
+                .readRecords(ReadRecordsRequest(StepsRecord::class, timeRangeFilter = filter))
+                .records
+                .map { it.metadata.dataOrigin.packageName }
+                .distinct()
+                .sorted()
+        }.onFailure {
+            SuiviLog.w(TAG, "lecture des provenances impossible : ${it.message}")
+        }.getOrDefault(emptyList())
+    }
+
     private companion object {
         const val TAG = "HealthConnect"
     }

@@ -112,9 +112,9 @@ class DailyStatsRepository @Inject constructor(
     /**
      * Import de l'historique Health Connect (lecture seule) : [days] jours passés,
      * sans jamais toucher la ligne du jour (calculée par le téléphone).
-     * @return nombre de jours importés
+     * @return les jours importés (pour le journal de synchro)
      */
-    suspend fun importHealthConnectHistory(days: Int): Int {
+    suspend fun importHealthConnectHistory(days: Int): List<DailyStats> {
         require(days in 1..365) { "import Health Connect : nombre de jours hors plage [1 ; 365] : $days" }
         val end = LocalDate.now().minusDays(1)
         val start = end.minusDays(days.toLong() - 1)
@@ -123,7 +123,7 @@ class DailyStatsRepository @Inject constructor(
             dao.upsertAll(stats.map { it.toEntity() })
         }
         SuiviLog.i(TAG, "import Health Connect terminé : ${stats.size} jours")
-        return stats.size
+        return stats
     }
 
     private fun DailyStatsEntity.toDomain() = DailyStats(

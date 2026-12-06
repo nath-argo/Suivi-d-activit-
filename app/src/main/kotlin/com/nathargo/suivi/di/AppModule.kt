@@ -2,6 +2,9 @@ package com.nathargo.suivi.di
 
 import android.content.Context
 import androidx.room.Room
+import com.nathargo.suivi.data.db.ActivitySessionDao
+import com.nathargo.suivi.data.db.DailyStatsDao
+import com.nathargo.suivi.data.db.SyncRecordDao
 import com.nathargo.suivi.data.db.SuiviDatabase
 import dagger.Module
 import dagger.Provides
@@ -31,5 +34,16 @@ object AppModule {
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): SuiviDatabase =
-        Room.databaseBuilder(context, SuiviDatabase::class.java, "suivi.db").build()
+        Room.databaseBuilder(context, SuiviDatabase::class.java, "suivi.db")
+            .fallbackToDestructiveMigration()
+            .build()
+
+    @Provides
+    fun provideDailyStatsDao(database: SuiviDatabase): DailyStatsDao = database.dailyStatsDao()
+
+    @Provides
+    fun provideActivitySessionDao(database: SuiviDatabase): ActivitySessionDao = database.activitySessionDao()
+
+    @Provides
+    fun provideSyncRecordDao(database: SuiviDatabase): SyncRecordDao = database.syncRecordDao()
 }
