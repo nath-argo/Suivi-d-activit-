@@ -13,7 +13,8 @@ Ordre et statut (CDC : docs/cahier-des-charges.md, sections versions et §8).
 | 7 | Déduplication | Anti double comptage (complète D10) | V3 | À faire |
 | 8 | Musculation | MET ajustable (3,5–6,0, défaut 3,7), calories Decathlon ignorées | V0/V3 | À faire |
 | 9 | Publication HC complète | D8 + file de validation + export CSV | V3 | À faire |
-| 10 | Phase 2 | Charge hebdo/mensuelle par filtre, appareils connectés (bracelet, montre sport) | V4+ | À faire |
+| 10 | Cartes & données GPS | Import tracés (ExerciseRoute), carte détail d'activité, carte du jour, OSM (osmdroid) / CoMaps (D11), optimisation batterie | V3 (avançable V2) | À faire |
+| 11 | Phase 2 | Charge hebdo/mensuelle par filtre, appareils connectés (bracelet, montre sport) | V4+ | À faire |
 
 Exigences transversales pour chaque livrable (CDC §0) : synchro fiable et idempotente, formats
 Health Connect officiels, formules testées (JUnit), code en couches data/domain/ui avec Hilt,

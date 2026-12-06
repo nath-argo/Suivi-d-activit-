@@ -1,11 +1,11 @@
-# Cahier des charges — Suivi d'activité & Calorie Tracker (v2.0, réorganisé par versions)
+# Cahier des charges — Suivi d'activité & Calorie Tracker (v2.1, réorganisé par versions)
 
 Application Android de suivi d'activité et de calories, dans l'esprit de Google Fit/Health,
 interconnectée avec Health Connect, Google Health et l'écosystème Decathlon (Hub, Coach,
 Kiprun Pacer, Outdoor). Document autoporteur destiné à guider le développement de bout en bout.
 
 Organisation : une section par version (V0, V1, V2, V3, V4+), précédée des principes transversaux
-et du flux de données réel. Les décisions actées sont numérotées D1 à D10.
+et du flux de données réel. Les décisions actées sont numérotées D1 à D11.
 
 ---
 
@@ -23,7 +23,8 @@ Ces exigences s'appliquent à chaque version et à chaque livrable. Elles ont pr
 ### 0.2 Compatibilité Health Connect
 - Utiliser exclusivement les types officiels du SDK : Steps, Distance, TotalCaloriesBurned,
   ActiveCaloriesBurned, BasalMetabolicRate, Weight, BodyFat, LeanBodyMass, ExerciseSession,
-  HeartRate, HeartRateVariability, Speed, Vo2Max, RestingHeartRate.
+  ExerciseRoute (tracé GPS d'une session), HeartRate, HeartRateVariability, Speed, Vo2Max,
+  RestingHeartRate.
 - Unités SI, horaires en UTC avec offset, metadata complète (dataOrigin, horaires de la mesure).
 - La provenance d'origine est toujours conservée en base locale, même après triage ou correction.
 
@@ -62,7 +63,7 @@ Conséquences :
   puis priorisation.
 - HC et Google sont traités comme un seul flux « écosystème Google » ; l'origine réelle est devinée
   par recoupements (ex. session nommée par Outdoor, type rando, GPS → « Decathlon Outdoor probable »).
-- L'écran Sources cartographie précisément quelles provenances écrivent quoi, à quels formats, avec
+- L'écran Sources cartographie précisément quelles provenances écrivent quoi, à quats formats, avec
   quels noms/types de sessions. Les observations réelles sur le téléphone servent à coder les règles
   de triage — pas d'hypothèse.
 
@@ -140,6 +141,8 @@ pas d'hypothèses, et restent consultables/modifiables dans l'app.
 
 ### 4.5 Détails d'activité (format Health Connect)
 - Vitesse moyenne, vitesse min-max, allure, fréquence cardiaque (graphique), VO2max si disponible.
+- Les données GPS des activités (tracé ExerciseRoute) sont importées et stockées dès V1 ;
+  leur affichage cartographique arrive en V3 (cf. §6.3), avançable en V2 selon l'avancement.
 
 ### 4.6 Écran Sources (livrable 1 renforcé)
 - Cartographie des provenances (qui écrit quoi, formats, noms/types de sessions).
@@ -176,7 +179,7 @@ pas d'hypothèses, et restent consultables/modifiables dans l'app.
 
 ---
 
-## 6. V3 — Publication Health Connect et fiabilisation
+## 6. V3 — Publication Health Connect, fiabilisation, cartes
 
 - **Écriture HC** : poids, composition, BMR, calories nettes corrigées systématiques ;
   pas et distance corrigés publiés (**D8**) avec toggle par type de donnée dans les réglages,
@@ -185,13 +188,40 @@ pas d'hypothèses, et restent consultables/modifiables dans l'app.
 - **Musculation** : calories Decathlon ignorées ; formule MET ajustable (D6).
 - File de validation des écritures + export CSV.
 
+### 6.3 Cartes & données GPS (D11)
+
+Placées en V3 ; peuvent être avancées en V2 si l'écran de détail d'activité est prêt plus tôt.
+
+- **Données** : tracés GPS des activités (ExerciseRoute de Health Connect, sessions Decathlon) ;
+  aucune saisie de tracé par l'app en phase 1 : elle lit des traces déjà enregistrées.
+- **Vue détail d'activité** : carte avec le tracé de la session, marqueurs départ/arrivée,
+  points kilométriques ; synchronisation du curseur avec le graphique de fréquence cardiaque/vitesse.
+- **Carte du jour** : superposition des tracés du jour, couleur par type d'activité, accès direct
+  depuis l'écran Jour.
+- **Fond de carte (D11) — ordre de préférence** :
+  1. **OpenStreetMap embarqué** via osmdroid (tuiles en cache, mode hors-ligne), sans dépendance
+     Google : solution par défaut ;
+  2. **Réutilisation de CoMaps** (déjà installée sur le téléphone) via intents/deep links :
+     ouverture du tracé (export GPX/KML temporaire ou URI geo) pour éviter de dupliquer une carte
+     complète ; retenue si simple et fiable, l'app reste l'écran principal avec osmdroid ;
+  3. **Google Maps SDK en dernier recours** (comme Google Fit / Decathlon Coach) ou Maps.me
+     (comme Decathlon Outdoor) : uniquement si osmdroid et CoMaps échouent, isolé derrière une
+     interface MapProvider pour pouvoir être remplacé sans toucher au reste du code.
+- **Optimisation batterie** :
+  - l'app n'active jamais le GPS en arrière-plan en phase 1 ; elle ne fait que lire des tracés ;
+  - osmdroid : cache de tuiles local, pas de re-téléchargement systématique, tuiles vectorielles
+    ou zoom limité quand la batterie est faible ;
+  - si un enregistrement propre est ajouté plus tard (V4+ appareils) : position par lots,
+    minUpdateDistance élevé, arrêt automatique hors session active, aucune écoute continue.
+
 ---
 
 ## 7. V4+ — Phase 2 (versions suivantes)
 
 - Charge hebdomadaire/mensuelle par filtre (heures par sport, heures actives, distances courues/marchées).
 - Appareils connectés : bracelet (Fitbit Air), montre sport (Kiprun Race 500).
-- Objectifs personnalisés, extensions VO2max/allure, et toute évolution définie après retour d'usage.
+- Objectifs personnalisés, extensions VO2max/allure, enregistrement GPS propre si utile
+  (avec les règles batterie du §6.3), et toute évolution définie après retour d'usage.
 
 ---
 
@@ -208,13 +238,14 @@ pas d'hypothèses, et restent consultables/modifiables dans l'app.
 | 7 | Déduplication anti double comptage | V3 |
 | 8 | Musculation (MET ajustable, calories Decathlon ignorées) | V0 (formule) / V3 |
 | 9 | Publication HC complète (D8) + file de validation + export CSV | V3 |
-| 10 | Phase 2 : charge hebdo/mensuelle, appareils connectés | V4+ |
+| 10 | Cartes & données GPS (tracés, carte du jour, OSM/CoMaps, batterie) | V3 (avançable V2) |
+| 11 | Phase 2 : charge hebdo/mensuelle, appareils connectés | V4+ |
 
 Le détail opératoire et le statut sont dans docs/plan-livrables.md.
 
 ---
 
-## 9. Décisions actées (D1 → D10)
+## 9. Décisions actées (D1 → D11)
 
 | # | Décision | Choix |
 |---|----------|-------|
@@ -228,6 +259,7 @@ Le détail opératoire et le statut sont dans docs/plan-livrables.md.
 | D8 | Publication pas/distance | Publiés dans HC avec toggles par type ; stratégie (complets vs deltas) décidée par le test de fusion de V1 |
 | D9 | UI | Progressive : écrans simples d'abord, périodes + tuiles détaillées ensuite |
 | D10 | Triage multi-sources | Jamais d'addition naïve entre Google Health, Google Fit, téléphone et apps : classement par fiabilité, sélection de la source la plus fiable, combinaison uniquement si pertinent, décision tracée |
+| D11 | Cartes | Fond OSM prioritaire (osmdroid), réutilisation de CoMaps via intents si pertinent, Google Maps/Maps.me en dernier recours derrière une interface MapProvider ; GPS en lecture de tracés existants, jamais en arrière-plan en phase 1 |
 
 ---
 
