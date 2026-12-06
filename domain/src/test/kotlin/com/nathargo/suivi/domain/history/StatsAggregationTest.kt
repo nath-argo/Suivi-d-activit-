@@ -48,19 +48,20 @@ class StatsAggregationTest {
     }
 
     @Test
-    fun `vue annee regroupee par mois`() {
+    fun `vue annee = 12 mois civils de l'annee de l'ancre`() {
         val year = listOf(
             stats(LocalDate.of(2026, 1, 10), 1000),
             stats(LocalDate.of(2026, 1, 20), 2000),
             stats(LocalDate.of(2026, 3, 5), 6000),
         )
         val buckets = StatsAggregation.monthlyBuckets(year, StatMetric.STEPS, reference)
-        assertEquals(13, buckets.size)
-        assertEquals(3000.0, buckets[1].value, 1e-9)
-        assertEquals(0.0, buckets[2].value, 1e-9)
-        assertEquals(6000.0, buckets[3].value, 1e-9)
-        assertTrue(buckets[1].hasData)
-        assertFalse(buckets[2].hasData)
+        assertEquals(12, buckets.size)
+        assertEquals(3000.0, buckets[0].value, 1e-9)
+        assertEquals(0.0, buckets[1].value, 1e-9)
+        assertEquals(6000.0, buckets[2].value, 1e-9)
+        assertTrue(buckets[0].hasData)
+        assertFalse(buckets[1].hasData)
+        assertEquals(LocalDate.of(2026, 3, 1), buckets[2].anchorDate)
     }
 
     @Test
