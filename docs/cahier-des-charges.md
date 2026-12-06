@@ -63,7 +63,7 @@ Conséquences :
   puis priorisation.
 - HC et Google sont traités comme un seul flux « écosystème Google » ; l'origine réelle est devinée
   par recoupements (ex. session nommée par Outdoor, type rando, GPS → « Decathlon Outdoor probable »).
-- L'écran Sources cartographie précisément quelles provenances écrivent quoi, à quats formats, avec
+- L'écran Sources cartographie précisément quelles provenances écrivent quoi, à quels formats, avec
   quels noms/types de sessions. Les observations réelles sur le téléphone servent à coder les règles
   de triage — pas d'hypothèse.
 
