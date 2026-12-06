@@ -2,6 +2,7 @@ package com.nathargo.suivi.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nathargo.suivi.data.db.ActivitySessionEntity
 import com.nathargo.suivi.data.healthconnect.HealthConnectRepository
 import com.nathargo.suivi.data.profile.ProfileRepository
 import com.nathargo.suivi.data.results.DailyResultsRepository
@@ -12,6 +13,7 @@ import com.nathargo.suivi.data.sync.SyncManager
 import com.nathargo.suivi.data.sync.SyncManager.SyncState
 import com.nathargo.suivi.domain.activity.SportDays
 import com.nathargo.suivi.domain.results.DailyResult
+import com.nathargo.suivi.domain.steps.StepMetrics
 import com.nathargo.suivi.domain.model.Profile
 import com.nathargo.suivi.log.SuiviLog
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -50,6 +52,24 @@ data class HomeUiState(
     /** Jours de sport (hors marche / randonnée) de la semaine en cours, lundi → dimanche. */
     val sportDays: Int = 0,
     val sportDayLabels: List<String> = emptyList(),
+    /** Activités de la journée (marche quotidienne incluse), sous les tuiles. */
+    val todayActivities: List<TodayActivityRow> = emptyList(),
+)
+
+/**
+ * Une ligne de la liste « Activités du jour » : soit une session importée
+ * (course, vélo, muscu…), soit la marche quotidienne du téléphone (estimation).
+ */
+data class TodayActivityRow(
+    val label: String,
+    /** « 07:32 → 08:15 » pour une session, « Journée » pour la marche quotidienne. */
+    val timeText: String,
+    val distanceKm: Double,
+    val kcal: Double,
+    val steps: Int?,
+    val isSport: Boolean,
+    /** Vrai si la ligne est une estimation téléphone (marche quotidienne). */
+    val estimated: Boolean,
 )
 
 @HiltViewModel
@@ -101,6 +121,7 @@ class HomeViewModel @Inject constructor(
         }
         val dayFormatter = DateTimeFormatter.ofPattern("EEE d", Locale.FRANCE)
         HomeUiState(
+            todayActivities = buildTodayActivities(todayResult, profile, sessions),
             profile = profile,
             todayResult = todayResult,
             sensorState = stepsState.sensorState,
@@ -118,6 +139,64 @@ class HomeViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = HomeUiState(),
     )
+
+    /**
+     * Activités du jour : sessions importées (heure début-fin, distance,
+     * calories) puis la marche quotidienne du téléphone, estimée (règle D4 :
+     * les pas des sessions sportives ne sont pas recomptés dans la marche).
+     */
+    private fun buildTodayActivities(
+        todayResult: DailyResult?,
+        profile: Profile?,
+        weekSessions: List<ActivitySessionEntity>,
+    ): List<TodayActivityRow> {
+        val today = LocalDate.now().toString()
+        val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
+        val zone = ZoneId.systemDefault()
+
+        val sessionRows = weekSessions
+            .filter { it.day == today }
+            .sortedBy { it.startMillis }
+            .map { session ->
+                val type = activitySessionRepository.typeOf(session)
+                val start = Instant.ofEpochMilli(session.startMillis).atZone(zone)
+                val end = Instant.ofEpochMilli(session.endMillis).atZone(zone)
+                TodayActivityRow(
+                    label = session.title.takeIf { it.isNotBlank() } ?: type.label,
+                    timeText = "%s → %s".format(
+                        Locale.FRANCE,
+                        timeFormatter.format(start),
+                        timeFormatter.format(end),
+                    ),
+                    distanceKm = session.distanceKm,
+                    kcal = session.activeKcal.takeIf { it > 0.0 } ?: session.totalKcal,
+                    steps = session.steps.takeIf { it > 0 },
+                    isSport = type.isSport,
+                    estimated = false,
+                )
+            }
+
+        val result = todayResult ?: return sessionRows
+        if (result.walkingSteps <= 0) return sessionRows
+
+        val walkingDistanceKm = profile?.heightCm
+            ?.takeIf { it > 0.0 }
+            ?.let { StepMetrics.distanceKm(result.walkingSteps, it) }
+            ?: 0.0
+        // Calories de marche estimées : activité nette du jour moins les
+        // sessions sportives (jamais comptées deux fois, règle C2/D4).
+        val walkingKcal = (result.netKcal - result.sportKcal).coerceAtLeast(0.0)
+
+        return sessionRows + TodayActivityRow(
+            label = "Marche (journée, hors séances)",
+            timeText = "Journée",
+            distanceKm = walkingDistanceKm,
+            kcal = walkingKcal,
+            steps = result.walkingSteps,
+            isSport = false,
+            estimated = true,
+        )
+    }
 
     init {
         refreshHealthConnectState()

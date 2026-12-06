@@ -7,10 +7,13 @@ import com.nathargo.suivi.domain.results.Consolidation
 import com.nathargo.suivi.domain.results.DailyResult
 import com.nathargo.suivi.log.SuiviLog
 import java.time.LocalDate
+import java.time.LocalTime
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 
 /**
@@ -27,14 +30,29 @@ class DailyResultsRepository @Inject constructor(
     private val dailyStatsDao = database.dailyStatsDao()
     private val sessionDao = activitySessionRepository
 
+    /** Horloge : re-diffuse l'heure chaque minute (BMR du jour lissé par demi-heure). */
+    private val minuteClock = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(60_000L)
+        }
+    }
+
     /** Résultats consolidés sur une plage de jours [from ; to] inclus. */
     fun observeRange(from: LocalDate, to: LocalDate): Flow<List<DailyResult>> {
         val days = dailyStatsDao.observeBetween(from.toString(), to.toString())
         val sessions = sessionDao.observeBetweenDays(from, to)
-        return combine(days, sessions) { statRows, sessionRows ->
+        return combine(days, sessions, minuteClock) { statRows, sessionRows, _ ->
+            val today = LocalDate.now()
+            val minuteOfDay = LocalTime.now().let { it.hour * 60 + it.minute }
             val byDay = sessionRows.groupBy { it.day }
             statRows.map { row ->
-                consolidate(row, byDay[row.date].orEmpty())
+                val result = consolidate(row, byDay[row.date].orEmpty())
+                if (row.date == today.toString()) {
+                    Consolidation.prorateBmrToDayProgress(result, minuteOfDay)
+                } else {
+                    result
+                }
             }
         }
     }
