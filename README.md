@@ -1,24 +1,40 @@
-# Suivi d'activité — APK V0.2.2 (fix crash détail + menu historique)
+# Suivi d'activité — APK V0.2.3 (Activités, synchro auto, détail dynamique)
 
 APK debug construit depuis la branche [`livrable-1`](https://github.com/nath-argo/Suivi-d-activit-/tree/livrable-1) (PR #1).
 
 ## Installation
 
-1. Télécharger [Suivi-V0.2.2-debug.apk](https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V0.2.2-debug.apk)
-2. L'ouvrir sur le téléphone (Android 9 / API 28 minimum) — s'installe par-dessus (versionCode 5)
+1. Télécharger [Suivi-V0.2.3-debug.apk](https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V0.2.3-debug.apk)
+2. L'ouvrir sur le téléphone (Android 9 / API 28 minimum) — s'installe par-dessus (versionCode 6)
 
-## Contenu V0.2.2 (0.2.2-v0)
+## Contenu V0.2.3 (0.2.3-v0)
 
-- **Crash des écrans de détail corrigé et vérifié sur émulateur Android 9** : chaque
-  tuile (Calories, Pas, Distance) ouvre son détail, chips Jour / Semaine / Mois /
-  3 mois / 6 mois / Année, graphique, moyenne, provenances.
-- **Menu latéral (hamburger)** : Accueil, Historique — Pas / Distance / Calories, Profil.
-- **Podomètre** : état réel du capteur affiché ; si le capteur est inaccessible,
-  le jour courant est lu depuis Health Connect (Google Fit…).
-- **Health Connect** : périmètre de lecture complet (Activité, Constantes, Données
-  corporelles, Nutrition), lecture seule ; poids / taille / masse grasse pré-remplissent
-  le profil si non saisis ; bouton d'installation si l'app Health Connect est absente.
-- 3 tuiles Material You, calories = indicateur global du jour (détail BMR + activité),
-  suivi 100 % continu, chaque donnée avec unité et provenance.
+- **Accueil renommé « Activités »** : 4 tuiles Material You — Calories (détail BMR +
+  activité), Pas, Distance, et **jours de sport dans la semaine** (lun→dim, hors
+  marche et randonnée).
+- **Synchronisation automatique Health Connect** au démarrage (60 jours d'agrégats +
+  sessions), idempotente sans doublon ; bouton synchro + historique de synchro en
+  haut à gauche de l'écran Activités.
+- **Historique de synchro** filtrable : par type (pas, activité…), par journée, par
+  source (applications écrivant dans Health Connect), provenance conservée sur
+  chaque ligne.
+- **Détail dynamique style Google Fit** pour Pas / Distance / Calories :
+  chips Jour / Semaine / Mois / 3 mois / 6 mois / Année, flèches précédent/suivant,
+  sélecteur de date, **drill-down au clic** (barre de semaine → jour, barre d'année →
+  mois), **vue calendrier du mois**, totaux par journée / par mois sous les
+  graphiques.
+- **Vue Jour par demi-heure** (48 créneaux) + sources conservées sous le graphique :
+  laps de pas utiles, sessions avec horaires début-fin, ligne marche du téléphone ;
+  clic sur une session (hors marche) → **détail d'activité complet** (type Google
+  Health : horaires, durée, distance, calories, pas, vitesse moyenne, source).
+- **Menu latéral** (3 barres en haut à droite) : navigation + Réglages (Paramètres
+  Health Connect, Sports suivis (bientôt), **Historique des déplacements (V1)**).
+- **Architecture 2 couches de données** : couche import (Health Connect → Room) et
+  couche résultat (consolidation pure, règles C1–C5) ; 89 tests unitaires domaine verts.
 
-SHA-256 : `c0cd1c00c47a55d2e56a3b6927339d025860746903b6e5500bef406a4b639233`
+SHA-256 : `13988eb5a2bc55a858b8a6a40bbf5cdf3fd620632f1ac0268e72f6dc4d5cb50f`
+
+## Versions précédentes
+
+- [Suivi-V0.2.2-debug.apk](https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V0.2.2-debug.apk)
+  — SHA-256 `c0cd1c00c47a55d2e56a3b6927339d025860746903b6e5500bef406a4b639233`
