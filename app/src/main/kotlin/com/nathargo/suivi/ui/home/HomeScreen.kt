@@ -4,6 +4,7 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,9 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -23,18 +24,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.health.connect.client.PermissionController
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nathargo.suivi.data.session.DistanceSource
-import com.nathargo.suivi.data.session.WalkSessionState
-import com.nathargo.suivi.data.session.WalkSummary
 import com.nathargo.suivi.data.steps.StepSensorState
 import com.nathargo.suivi.log.SuiviLog
 import java.util.Locale
 
 @Composable
 fun HomeScreen(
+    onOpenDetail: (String) -> Unit,
     onOpenProfile: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -51,6 +52,12 @@ fun HomeScreen(
         }
     }
 
+    val healthConnectLauncher = rememberLauncherForActivityResult(
+        PermissionController.createRequestPermissionResultContract(),
+    ) { granted ->
+        viewModel.onHealthConnectPermissionsResult(granted)
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -64,11 +71,20 @@ fun HomeScreen(
                 is StepSensorState.Unavailable -> true
             }
             if (!activityRecognitionGranted && !permissionsRequested) {
-                PermissionBanner(
+                BannerCard(
                     text = "Les pas nécessitent la permission « Activité physique ». " +
                         "Sans elle, l'app ne compte pas vos pas. Vous pouvez l'accorder maintenant.",
-                    onRequest = {
-                        permissionLauncher.launch(requiredPermissions().toTypedArray())
+                    actionLabel = "Accorder",
+                    onAction = {
+                        val list = buildList {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                add(Manifest.permission.ACTIVITY_RECOGNITION)
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                add(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        }
+                        if (list.isNotEmpty()) permissionLauncher.launch(list.toTypedArray())
                     },
                     onDismiss = { permissionsRequested = true },
                 )
@@ -77,14 +93,65 @@ fun HomeScreen(
 
         item {
             if (state.profile == null) {
-                PermissionBanner(
+                BannerCard(
                     text = "Aucun profil renseigné : calories indisponibles (BMR, brut, net). " +
                         "Ajoutez poids, taille, âge et sexe dans l'onglet Profil.",
-                    onRequest = onOpenProfile,
-                    requestLabel = "Ouvrir le profil",
+                    actionLabel = "Ouvrir le profil",
+                    onAction = onOpenProfile,
                     onDismiss = null,
                 )
             }
+        }
+
+        item {
+            val stats = state.todayStats
+            ColoredMetricCard(
+                title = "Calories du jour",
+                value = "%.0f kcal".format(Locale.FRANCE, stats?.totalKcal ?: 0.0),
+                detail = "dont BMR %.0f kcal · activité nette %.0f kcal (brut %.0f)".format(
+                    Locale.FRANCE,
+                    stats?.bmrKcal ?: 0.0,
+                    stats?.netKcal ?: 0.0,
+                    stats?.grossKcal ?: 0.0,
+                ),
+                provenance = stats?.provenance?.label ?: "Téléphone",
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                onClick = { onOpenDetail("CALORIES_TOTAL") },
+            )
+        }
+
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ColoredMetricCard(
+                    title = "Pas du jour",
+                    value = "%,d pas".format(Locale.FRANCE, state.todayStats?.steps ?: 0),
+                    detail = null,
+                    provenance = state.todayStats?.provenance?.label ?: "Téléphone",
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    onClick = { onOpenDetail("STEPS") },
+                    modifier = Modifier.weight(1f),
+                )
+                ColoredMetricCard(
+                    title = "Distance du jour",
+                    value = "%.2f km".format(Locale.FRANCE, state.todayStats?.distanceKm ?: 0.0),
+                    detail = null,
+                    provenance = state.todayStats?.provenance?.label ?: "Téléphone",
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    onClick = { onOpenDetail("DISTANCE_KM") },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        item {
+            HealthConnectCard(
+                state = state.healthConnect,
+                onConnect = { healthConnectLauncher.launch(viewModel.healthConnectPermissions) },
+                onImport = { viewModel.importHistory(days = 30) },
+            )
         }
 
         item {
@@ -102,103 +169,30 @@ fun HomeScreen(
         }
 
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                MetricTile(
-                    title = "Pas du jour",
-                    value = "%,d pas".format(Locale.FRANCE, state.steps),
-                    provenance = "Téléphone (podomètre)",
-                    modifier = Modifier.weight(1f),
-                )
-                MetricTile(
-                    title = "Distance du jour",
-                    value = "%.2f km".format(Locale.FRANCE, state.totalDistanceKm),
-                    provenance = if (state.continuousDistanceKm > 0.0) {
-                        "Sorties + estimation téléphone (pas × foulée)"
-                    } else {
-                        "Téléphone (pas × foulée)"
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                MetricTile(
-                    title = "BMR",
-                    value = state.bmrKcalPerDay?.let { "%.0f kcal/j".format(Locale.FRANCE, it) } ?: "—",
-                    provenance = if (state.profile?.bodyFatPercent != null) {
-                        "Katch-McArdle (% MG renseigné)"
-                    } else {
-                        "Mifflin-St Jeor"
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                MetricTile(
-                    title = "Calories activité",
-                    value = "brut %.0f / net %.0f kcal".format(
-                        Locale.FRANCE,
-                        state.grossKcal,
-                        state.netKcal,
-                    ),
-                    provenance = "Estimation continue (MET 3,3 à 4,5 km/h) + sorties (segments 5 min)",
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
-        item {
-            if (state.continuousDistanceKm > 0.0) {
-                Text(
-                    "Estimation continue : %.2f km en %.0f min de marche " +
-                        "(brut %.0f / net %.0f kcal), pas hors sorties enregistrées.".format(
-                            Locale.FRANCE,
-                            state.continuousDistanceKm,
-                            state.continuousDurationMinutes,
-                            state.continuousGrossKcal,
-                            state.continuousNetKcal,
-                        ),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-
-        item {
             Text(
-                "Les pas sont comptés à partir de l'installation de l'app : le podomètre du " +
-                    "téléphone ne fournit pas d'historique. L'import Health Connect (historique " +
-                    "complet multi-apps) arrive en V1.",
+                "Les pas sont comptés en continu à partir de l'installation de l'app (le podomètre " +
+                    "du téléphone ne fournit pas d'historique). Connectez Health Connect pour importer " +
+                    "l'historique passé des autres apps. L'estimation calories suppose une marche à " +
+                    "4,5 km/h (MET 3,3).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-
-        item {
-            WalkSessionControls(
-                state = state,
-                onStart = viewModel::startWalk,
-                onStop = viewModel::stopWalk,
-            )
-        }
-
-        items(state.summaries.asReversed()) { summary ->
-            WalkSummaryCard(summary)
         }
     }
 }
 
 @Composable
-private fun PermissionBanner(
+private fun BannerCard(
     text: String,
-    onRequest: () -> Unit,
-    requestLabel: String = "Accorder",
+    actionLabel: String,
+    onAction: () -> Unit,
     onDismiss: (() -> Unit)?,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text, style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onRequest) { Text(requestLabel) }
+                Button(onClick = onAction) { Text(actionLabel) }
                 onDismiss?.let {
                     OutlinedButton(onClick = it) { Text("Plus tard") }
                 }
@@ -208,111 +202,71 @@ private fun PermissionBanner(
 }
 
 @Composable
-private fun MetricTile(
+private fun ColoredMetricCard(
     title: String,
     value: String,
+    detail: String?,
     provenance: String,
+    color: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(modifier = modifier) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.labelMedium)
-            Text(value, style = MaterialTheme.typography.headlineSmall)
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(containerColor = color, contentColor = contentColor),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.labelLarge)
+            Text(value, style = MaterialTheme.typography.headlineMedium)
+            detail?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall)
+            }
             Text(
                 provenance,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = contentColor.copy(alpha = 0.7f),
             )
         }
     }
 }
 
 @Composable
-private fun WalkSessionControls(
-    state: HomeUiState,
-    onStart: () -> Unit,
-    onStop: () -> Unit,
+private fun HealthConnectCard(
+    state: HealthConnectState,
+    onConnect: () -> Unit,
+    onImport: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("Sortie de marche", style = MaterialTheme.typography.titleMedium)
-            when (val session = state.sessionState) {
-                is WalkSessionState.Recording -> {
-                    Text(
-                        "En cours : %.1f min · %d pas · %.1f km/h · %s".format(
-                            Locale.FRANCE,
-                            session.elapsedMinutes,
-                            session.steps,
-                            session.currentSpeedKmh,
-                            session.kind.label,
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Button(onClick = onStop, modifier = Modifier.fillMaxWidth()) { Text("Terminer la sortie") }
-                }
-                is WalkSessionState.Finished -> {
-                    Text("Dernière sortie : voir résumé ci-dessous.", style = MaterialTheme.typography.bodyMedium)
-                    Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) { Text("Nouvelle sortie") }
-                }
-                WalkSessionState.Idle -> {
-                    val enabled = state.profile != null
-                    Button(onClick = onStart, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (enabled) "Démarrer une sortie de marche" else "Renseignez d'abord le profil")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WalkSummaryCard(summary: WalkSummary) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                "%,d pas · %.1f min · %.2f km · %s".format(
-                    Locale.FRANCE,
-                    summary.steps,
-                    summary.durationMinutes,
-                    summary.distanceKm,
-                    summary.kind.label,
-                ),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                "Brut %.0f kcal · Net %.0f kcal · %d segments de 5 min · vitesse max %.1f km/h".format(
-                    Locale.FRANCE,
-                    summary.grossKcal,
-                    summary.netKcal,
-                    summary.segmentCount,
-                    summary.topSpeedKmh,
-                ),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(
-                "Distance : ${summary.distanceSource.label}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (summary.distanceSource == DistanceSource.NONE) {
-                Text(
-                    "Aucune mesure exploitable : sortie sans pas ni position.",
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Health Connect", style = MaterialTheme.typography.titleMedium)
+            when {
+                !state.available -> Text(
+                    "Health Connect n'est pas disponible sur cet appareil. Installez l'app " +
+                        "Health Connect (Play Store) pour importer l'historique des autres apps.",
                     style = MaterialTheme.typography.bodySmall,
                 )
+                state.importing -> Text("Import de l'historique en cours…", style = MaterialTheme.typography.bodyMedium)
+                !state.permissionsGranted -> {
+                    Text(
+                        "Connectez Health Connect pour importer l'historique passé " +
+                            "(pas, distance, calories des autres apps). Lecture seule.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Button(onClick = onConnect) { Text("Connecter Health Connect") }
+                }
+                else -> {
+                    state.importedDays?.let {
+                        Text("$it jours importés depuis Health Connect.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    state.error?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedButton(onClick = onImport) { Text("Réimporter l'historique (30 jours)") }
+                }
             }
         }
-    }
-}
-
-private fun requiredPermissions(): List<String> = buildList {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(Manifest.permission.ACTIVITY_RECOGNITION)
-    add(Manifest.permission.ACCESS_FINE_LOCATION)
-    add(Manifest.permission.ACCESS_COARSE_LOCATION)
-    add(Manifest.permission.BODY_SENSORS)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        add(Manifest.permission.POST_NOTIFICATIONS)
     }
 }

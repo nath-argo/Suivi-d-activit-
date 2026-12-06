@@ -2,85 +2,63 @@ package com.nathargo.suivi.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.nathargo.suivi.data.session.WalkSessionRepository
-import com.nathargo.suivi.data.session.WalkSessionState
-import com.nathargo.suivi.data.session.WalkSummary
+import com.nathargo.suivi.data.healthconnect.HealthConnectRepository
 import com.nathargo.suivi.data.profile.ProfileRepository
-import com.nathargo.suivi.data.steps.DailyStepsRepository
+import com.nathargo.suivi.data.stats.DailyStatsRepository
 import com.nathargo.suivi.data.steps.StepSensorState
-import com.nathargo.suivi.domain.calories.Bmr
-import com.nathargo.suivi.domain.calories.ContinuousWalk
+import com.nathargo.suivi.domain.history.DailyStats
 import com.nathargo.suivi.domain.model.Profile
-import com.nathargo.suivi.domain.steps.StepMetrics
 import com.nathargo.suivi.log.SuiviLog
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import javax.inject.Inject
+
+data class HealthConnectState(
+    val available: Boolean = false,
+    val permissionsGranted: Boolean = false,
+    val importing: Boolean = false,
+    val importedDays: Int? = null,
+    val error: String? = null,
+)
 
 data class HomeUiState(
     val profile: Profile? = null,
-    val steps: Int = 0,
+    val todayStats: DailyStats? = null,
     val sensorState: StepSensorState = StepSensorState.Unavailable,
-    val totalDistanceKm: Double = 0.0,
-    val continuousDistanceKm: Double = 0.0,
-    val continuousDurationMinutes: Double = 0.0,
-    val bmrKcalPerDay: Double? = null,
-    val grossKcal: Double = 0.0,
-    val netKcal: Double = 0.0,
-    val continuousGrossKcal: Double = 0.0,
-    val continuousNetKcal: Double = 0.0,
-    val sessionState: WalkSessionState = WalkSessionState.Idle,
-    val summaries: List<WalkSummary> = emptyList(),
+    val healthConnect: HealthConnectState = HealthConnectState(),
 )
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
-    dailyStepsRepository: DailyStepsRepository,
-    private val profileRepository: ProfileRepository,
-    private val walkSessionRepository: WalkSessionRepository,
+    dailyStatsRepository: DailyStatsRepository,
+    profileRepository: ProfileRepository,
+    private val statsRepository: DailyStatsRepository,
+    private val healthConnectRepository: HealthConnectRepository,
 ) : ViewModel() {
 
-    private val refresh = MutableStateFlow(0)
+    private val healthConnect = MutableStateFlow(HealthConnectState())
+    private val sensorState = MutableStateFlow<StepSensorState>(StepSensorState.Unavailable)
+
+    val healthConnectPermissions: Set<String> = healthConnectRepository.requiredPermissions
 
     val uiState: StateFlow<HomeUiState> = combine(
-        dailyStepsRepository.observe(),
+        dailyStatsRepository.observeDay(LocalDate.now()),
         profileRepository.profile,
-        walkSessionRepository.state,
-        walkSessionRepository.todaySummaries,
-        refresh,
-    ) { stepsState, profile, sessionState, summaries, _ ->
-        val sessionSteps = summaries.sumOf { it.steps }
-        val continuousSteps = (stepsState.steps - sessionSteps).coerceAtLeast(0)
-        val continuous = if (profile != null && continuousSteps > 0) {
-            ContinuousWalk.estimate(
-                steps = continuousSteps,
-                strideMeters = StepMetrics.strideMeters(profile.heightCm),
-                weightKg = profile.weightKg,
-                bmrPerHour = Bmr.hourly(profile),
-            )
-        } else {
-            null
-        }
+        healthConnect,
+        sensorState,
+    ) { todayStats, profile, hc, sensor ->
         HomeUiState(
             profile = profile,
-            steps = stepsState.steps,
-            sensorState = stepsState.sensorState,
-            totalDistanceKm = summaries.sumOf { it.distanceKm } + (continuous?.distanceKm ?: 0.0),
-            continuousDistanceKm = continuous?.distanceKm ?: 0.0,
-            continuousDurationMinutes = continuous?.durationMinutes ?: 0.0,
-            bmrKcalPerDay = profile?.let { Bmr.daily(it) },
-            grossKcal = summaries.sumOf { it.grossKcal } + (continuous?.grossKcal ?: 0.0),
-            netKcal = summaries.sumOf { it.netKcal } + (continuous?.netKcal ?: 0.0),
-            continuousGrossKcal = continuous?.grossKcal ?: 0.0,
-            continuousNetKcal = continuous?.netKcal ?: 0.0,
-            sessionState = sessionState,
-            summaries = summaries,
+            todayStats = todayStats.firstOrNull(),
+            sensorState = sensor,
+            healthConnect = hc,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -88,18 +66,46 @@ class HomeViewModel @Inject constructor(
         initialValue = HomeUiState(),
     )
 
-    fun startWalk() {
+    init {
+        refreshHealthConnectState()
+    }
+
+    fun refreshHealthConnectState() {
         viewModelScope.launch {
-            val profile = profileRepository.profile.first()
-            if (profile == null) {
-                SuiviLog.w(TAG, "sortie impossible : profil non renseigné")
-                return@launch
-            }
-            walkSessionRepository.start(profile)
+            val available = healthConnectRepository.isAvailable()
+            val granted = if (available) healthConnectRepository.hasAllPermissions() else false
+            healthConnect.update { it.copy(available = available, permissionsGranted = granted) }
         }
     }
 
-    fun stopWalk() = walkSessionRepository.stop()
+    fun onHealthConnectPermissionsResult(granted: Set<String>) {
+        viewModelScope.launch {
+            val missing = healthConnectPermissions - granted
+            if (missing.isNotEmpty()) {
+                SuiviLog.w(TAG, "permissions Health Connect manquantes : $missing")
+                healthConnect.update {
+                    it.copy(permissionsGranted = false, error = "Permissions Health Connect incomplètes")
+                }
+                return@launch
+            }
+            healthConnect.update { it.copy(permissionsGranted = true, error = null) }
+            importHistory(days = 30)
+        }
+    }
+
+    fun importHistory(days: Int = 30) {
+        viewModelScope.launch {
+            healthConnect.update { it.copy(importing = true, error = null, importedDays = null) }
+            runCatching { statsRepository.importHealthConnectHistory(days) }
+                .onSuccess { imported ->
+                    healthConnect.update { it.copy(importing = false, importedDays = imported) }
+                }
+                .onFailure { error ->
+                    SuiviLog.e(TAG, "échec d'import Health Connect", error)
+                    healthConnect.update { it.copy(importing = false, error = error.message) }
+                }
+        }
+    }
 
     private companion object {
         const val TAG = "HomeVM"

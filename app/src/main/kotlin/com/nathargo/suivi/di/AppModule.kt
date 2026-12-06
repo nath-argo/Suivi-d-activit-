@@ -1,8 +1,12 @@
 package com.nathargo.suivi.di
 
+import android.content.Context
+import androidx.room.Room
+import com.nathargo.suivi.data.db.SuiviDatabase
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,4 +27,9 @@ object AppModule {
     @ApplicationScope
     fun provideApplicationScope(): CoroutineScope =
         CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): SuiviDatabase =
+        Room.databaseBuilder(context, SuiviDatabase::class.java, "suivi.db").build()
 }

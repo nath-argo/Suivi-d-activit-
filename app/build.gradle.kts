@@ -8,14 +8,14 @@ plugins {
 
 android {
     namespace = "com.nathargo.suivi"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.nathargo.suivi"
         minSdk = 28
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1-v0"
+        versionCode = 3
+        versionName = "0.2.0-v0"
     }
 
     buildTypes {
@@ -53,6 +53,10 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.room.runtime)
+    implementation(libs.room.ktx)
+    ksp(libs.room.compiler)
+    implementation(libs.health.connect.client)
     implementation(libs.kotlinx.coroutines.android)
 
     implementation(platform(libs.compose.bom))
