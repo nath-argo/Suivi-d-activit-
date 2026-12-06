@@ -3,6 +3,12 @@ package com.nathargo.suivi.domain.history
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
+/*
+ * Note API : ce module ne doit utiliser que des API java.time de Java 8.
+ * LocalDate.datesUntil (Java 9) n'existe pas sur Android < 34 et fermerait
+ * l'application à l'ouverture des écrans de détail (crash NoSuchMethodError).
+ */
+
 /**
  * Agrégation des statistiques journalières pour les écrans de détail
  * (barres par jour ; par mois pour la vue année). Moyenne pondérée par le
@@ -21,9 +27,16 @@ object StatsAggregation {
     private val dayLabelFormatter = DateTimeFormatter.ofPattern("dd/MM")
     private val monthLabelFormatter = DateTimeFormatter.ofPattern("MM/yyyy")
 
-    private fun daysOf(period: Period, reference: LocalDate): List<LocalDate> {
+    /** Jours de la fenêtre, bornes incluses — sans LocalDate.datesUntil (Java 9, absent d'Android < 34). */
+    fun daysOf(period: Period, reference: LocalDate): List<LocalDate> {
         val range = period.range(reference)
-        return range.start.datesUntil(range.endInclusive.plusDays(1)).toList()
+        val days = mutableListOf<LocalDate>()
+        var date = range.start
+        while (!date.isAfter(range.endInclusive)) {
+            days.add(date)
+            date = date.plusDays(1)
+        }
+        return days
     }
 
     /** Barres par jour sur la période (les jours absents de la liste valent zéro, hasData=false). */

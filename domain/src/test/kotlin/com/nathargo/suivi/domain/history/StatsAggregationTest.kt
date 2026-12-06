@@ -76,4 +76,48 @@ class StatsAggregationTest {
         val day = stats(reference, steps = 10000)
         assertEquals(7.0, StatMetric.DISTANCE_KM.valueOf(day), 1e-9)
     }
+
+    @Test
+    fun `fenetres de periode bornes incluses, toutes periodes`() {
+        Period.entries.forEach { period ->
+            val days = StatsAggregation.daysOf(period, reference)
+            assertEquals(period.name, period.dayCount(reference), days.size)
+            assertEquals(period.name, period.range(reference).start, days.first())
+            assertEquals(period.name, period.range(reference).endInclusive, days.last())
+        }
+    }
+
+    @Test
+    fun `periode jour, une seule barre avec donnee`() {
+        val buckets = StatsAggregation.dailyBuckets(
+            listOf(stats(reference, 4200)),
+            StatMetric.STEPS,
+            Period.DAY,
+            reference,
+        )
+        assertEquals(1, buckets.size)
+        assertTrue(buckets[0].hasData)
+        assertEquals(4200.0, buckets[0].value, 1e-9)
+    }
+
+    @Test
+    fun `stats vides, toutes les barres a zero et sans donnee`() {
+        Period.entries.forEach { period ->
+            if (period == Period.YEAR) return@forEach
+            val buckets = StatsAggregation.dailyBuckets(emptyList(), StatMetric.STEPS, period, reference)
+            assertEquals(period.name, period.dayCount(reference), buckets.size)
+            assertTrue(buckets.all { !it.hasData && it.value == 0.0 })
+            assertEquals(0.0, StatsAggregation.total(buckets), 1e-9)
+            assertEquals(0.0, StatsAggregation.averagePerDay(buckets), 1e-9)
+        }
+    }
+
+    @Test
+    fun `chaque metrique produit une valeur exploitable pour le graphique`() {
+        val day = stats(reference, steps = 10000, bmr = 1600.0, net = 300.0)
+        StatMetric.entries.forEach { metric ->
+            val buckets = StatsAggregation.dailyBuckets(listOf(day), metric, Period.DAY, reference)
+            assertTrue(metric.name, buckets[0].value > 0.0)
+        }
+    }
 }
