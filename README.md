@@ -4,38 +4,38 @@ APKs publiés par **Vibe Code** (ce canal). Rappel versioning : tant que c'est
 Vibe Code qui publie, ce sont des versions **build** (`VX.Y… build`) — jamais
 release ni audit, qui proviennent d'autres outils ayant accès au projet.
 
-## Suivi-V1.2-beta-build.apk
+## Suivi-V1.3-beta-build.apk
 
-- **Version** : V1.2-beta (build), versionCode 15 — publiée le 07/12/2026
-- **SHA-256** : `0c7cac3437b81f00cb8f7a392c132434ee020e46582a4cf8fb443cb66648ef3e`
-- **Contenu du cycle V1.2** :
-  - fix calories horaires : répartition des enregistrements longs (Google Fit)
-    sur les créneaux couverts — plus de tout concentré à 00:00 ;
-  - cartes Vitesse et Dénivelé (courbe de points, pas de barres) pour les
-    sports et la marche > 30 min ; D+ par tranches (ElevationGained, seuil
-    anti-bruit 0,5 m) — profil d'altitude continu indisponible en SDK 1.1.0 ;
-  - pager plein écran sans prévisualisation (dezoom supprimé) ;
-  - abscisse horaire détaillée : graduations toutes les 2 h (écran large)
-    ou 3 h ;
-  - squelette de chargement au style des barres du graphe (48 demi-heures) ;
-  - tuiles accueil : remplissage complet de l'espace (plus de trous),
-    icônes Material (pas, distance, flamme, haltère), rappel d'objectif ;
-  - page **Objectifs** (menu latéral) en 2 parties : activités (pas, distance,
-    énergie, jours de sport / semaine) et corporel (poids, masse grasse) ;
-    raccourcis depuis Activités et Données corporelles ; format « 24,5 »
-    imposé (rouge sinon) ;
-  - marche quotidienne récapitulée en tête des activités du jour ; notes de
-    calcul (foulée, MET) déplacées dans les pages détaillées pas/distance ;
-  - page **Indications** (notice utilisateur) au menu latéral ;
-  - page **Licences** + LICENCES.md (composants tiers, Apache 2.0) ;
-  - version et date de publication affichées en bas du menu latéral
-    (« Version V1.2-beta (build) »).
+- **Version** : V1.3-beta (build), versionCode 16 — publiée le 07/12/2026
+- **SHA-256** : `e023d4bb3e6a839d27b6610f50c817e1578d7f746e9dd43e186b776251612589`
+- **Contenu du cycle V1.3** :
+  - fix onglet **Synchro** : le bouton synchro a désormais un retour visible ;
+    si Santé Connect est indisponible ou que les permissions de lecture
+    manquent, la carte de statut l'affiche avec un bouton
+    « Connecter Santé Connect » (demande de permissions, puis relance
+    automatique de la synchro en cas d'accord) ; état rafraîchi à l'ouverture ;
+  - **tirage vers le bas** pour lancer la synchro sur toutes les pages hors
+    panneau latéral : Synchro, Activités, Données corporelles, Historique
+    (pas/calories/distance), Fiche d'activité, Sport de la semaine
+    (Sources, Objectifs, Indications et Licences exclues) ;
+  - menu latéral réorganisé en **groupes avec séparateurs** :
+    - Groupe 1 : Activités, Données corporelles, Activités sportives,
+      Objectifs, Historique des déplacements ;
+    - Groupe 2 « Synchronisation et données » : Synchro, Santé Connect,
+      Sources ;
+    - Groupe 3 : Indications, Licences ;
+  - fix surlignage du tiroir : sur Activités ou Données corporelles, un seul
+    des deux éléments est surligné (selon la page du pager), plus les deux ;
+  - icônes Material sur chaque entrée du tiroir ;
+  - report du cycle précédent : objectifs en commit différé OK/Annuler
+    (menu latéral uniquement), tuiles agrandies (valeur lisible),
+    encart Santé Connect retiré de l'accueil.
 
 ## Installation
 
-1. Télécharger `Suivi-V1.2-beta-build.apk`.
+1. Télécharger `Suivi-V1.3-beta-build.apk`.
 2. Vérifier le SHA-256 (fichier `SHA256SUMS`).
 3. Autoriser l'installation d'APK de cette source, puis installer.
 
-Les versions antérieures (V1.0-beta, V1.1-beta) sont conservées dans
+Les versions antérieures (V1.0-beta à V1.2-beta) sont conservées dans
 l'historique git de cette branche.
