@@ -73,6 +73,9 @@ interface ActivitySessionDao {
     @Query("SELECT * FROM activity_sessions WHERE day BETWEEN :fromDay AND :toDay ORDER BY startMillis")
     fun observeBetweenDays(fromDay: String, toDay: String): Flow<List<ActivitySessionEntity>>
 
+    @Query("SELECT * FROM activity_sessions ORDER BY startMillis DESC")
+    fun observeAll(): Flow<List<ActivitySessionEntity>>
+
     @Query("SELECT * FROM activity_sessions WHERE id = :id")
     fun observeById(id: String): Flow<ActivitySessionEntity?>
 

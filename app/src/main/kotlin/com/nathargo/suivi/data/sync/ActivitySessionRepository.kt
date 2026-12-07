@@ -23,6 +23,8 @@ class ActivitySessionRepository @Inject constructor(
     fun observeBetweenDays(from: LocalDate, to: LocalDate): Flow<List<ActivitySessionEntity>> =
         dao.observeBetweenDays(from.toString(), to.toString())
 
+    fun observeAll(): Flow<List<ActivitySessionEntity>> = dao.observeAll()
+
     fun observeById(id: String): Flow<ActivitySessionEntity?> = dao.observeById(id)
 
     fun observeDataOrigins(): Flow<List<String>> = dao.observeDataOrigins()

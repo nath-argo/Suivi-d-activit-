@@ -12,8 +12,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Card
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,10 +52,16 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.FitnessCenter
+
 /**
  * Écran « Sport de la semaine » (ouvert depuis la case N j / 7 de l'accueil) :
- * liste chronologique des séances sportives de la semaine en cours
+ * liste chronologique des séances sportives de la semaine affichée
  * (hors marche ; la randonnée compte comme sport), avec type, jour, horaire, distance, calories.
+ * Navigation par semaine (flèches ← / →) ; le futur ne se consulte pas.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -75,17 +83,37 @@ class SportWeekViewModel @Inject constructor(
         }
     }
 
-    val state: StateFlow<SportWeekState> = mondayAnchor
-        .flatMapLatest { monday ->
-            activitySessionRepository.observeBetweenDays(monday, monday.plusDays(6))
-                .combine(objectivesRepository.objectives) { sessions, objectives ->
-                    sessions to objectives.weeklySportDays
-                }
+/** Décalage en semaines par rapport à la semaine courante (0 = en cours). */
+    private val weekOffset = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    fun previousWeek() {
+        weekOffset.value -= 1
+    }
+
+    fun nextWeek() {
+        if (weekOffset.value < 0) weekOffset.value += 1
+    }
+
+    val state: StateFlow<SportWeekState> =
+        combine(mondayAnchor, weekOffset) { monday, offset ->
+            monday.plusWeeks(offset.toLong())
         }
-        .map { (sessions, weeklySportDaysObjective) ->
+            .flatMapLatest { monday ->
+                activitySessionRepository.observeBetweenDays(monday, monday.plusDays(6))
+                    .combine(objectivesRepository.objectives) { sessions, objectives ->
+                        SportWeekSource(monday, sessions, objectives.weeklySportDays)
+                    }
+            }
+        .map { source ->
             val zone = ZoneId.systemDefault()
+            val monday = source.monday
+            val sessions = source.sessions
+            val weeklySportDaysObjective = source.weeklySportDaysObjective
             val dayFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRANCE)
             val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
+            val weekFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.FRANCE)
+            val currentMonday = LocalDate.now().with(DayOfWeek.MONDAY)
+            val offset = java.time.temporal.ChronoUnit.WEEKS.between(currentMonday, monday)
             val rows = sessions
                 .filter { activitySessionRepository.typeOf(it).isSport }
                 .sortedBy { it.startMillis }
@@ -113,6 +141,21 @@ class SportWeekViewModel @Inject constructor(
                 days = distinctDays,
                 objective = weeklySportDaysObjective,
                 activities = rows,
+                weekLabel = if (offset == 0L) {
+                    "Semaine du %s au %s".format(
+                        Locale.FRANCE,
+                        weekFormatter.format(monday),
+                        weekFormatter.format(monday.plusDays(6)),
+                    )
+                } else {
+                    "Semaine du %s au %s · %s".format(
+                        Locale.FRANCE,
+                        weekFormatter.format(monday),
+                        weekFormatter.format(monday.plusDays(6)),
+                        if (-offset == 1L) "il y a 1 semaine" else "il y a %d semaines".format(-offset),
+                    )
+                },
+                isCurrent = offset == 0L,
             )
         }
         .stateIn(
@@ -122,17 +165,29 @@ class SportWeekViewModel @Inject constructor(
         )
 }
 
+/** Données brutes d'une semaine affichée : bornes + séances + objectif. */
+private data class SportWeekSource(
+    val monday: LocalDate,
+    val sessions: List<com.nathargo.suivi.data.db.ActivitySessionEntity>,
+    val weeklySportDaysObjective: Int,
+)
+
 data class SportWeekState(
     /** Jours distincts de la semaine avec au moins une séance sportive. */
     val days: Int = 0,
     /** Objectif de jours de sport par semaine (0 = non défini, repli 7). */
     val objective: Int = 0,
     val activities: List<SportWeekRow> = emptyList(),
+    /** Libellé de la semaine affichée (« Semaine du 2 déc au 8 déc »). */
+    val weekLabel: String = "",
+    /** Vrai si la semaine affichée est la semaine courante. */
+    val isCurrent: Boolean = true,
 )
 
 @Composable
 fun SportWeekScreen(
     onOpenActivity: (String) -> Unit,
+    onOpenAllTrainings: () -> Unit,
     viewModel: SportWeekViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -148,6 +203,32 @@ fun SportWeekScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = { viewModel.previousWeek() }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                contentDescription = "Semaine précédente",
+                            )
+                        }
+                        Text(
+                            state.weekLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        IconButton(
+                            onClick = { viewModel.nextWeek() },
+                            enabled = !state.isCurrent,
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Semaine suivante",
+                            )
+                        }
+                    }
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             "${state.days}",
@@ -169,6 +250,17 @@ fun SportWeekScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    FilledTonalButton(
+                        onClick = onOpenAllTrainings,
+                        modifier = Modifier.padding(top = 4.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.FitnessCenter,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text("  Tous les entraînements")
+                    }
                 }
             }
         }

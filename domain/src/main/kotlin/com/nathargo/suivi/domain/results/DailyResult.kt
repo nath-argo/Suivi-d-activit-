@@ -16,6 +16,8 @@ data class DailyResult(
     val steps: Int,
     /** Pas hors sessions sportives (D4 : les pas d'une session sortent de la marche). */
     val walkingSteps: Int,
+    /** Distance hors sessions sportives (mesurée sinon estimée par la foulée). */
+    val walkingDistanceKm: Double,
     val distanceKm: Double,
     val netKcal: Double,
     val grossKcal: Double,

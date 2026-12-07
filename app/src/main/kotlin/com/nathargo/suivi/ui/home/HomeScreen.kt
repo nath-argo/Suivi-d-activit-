@@ -45,7 +45,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.sin
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -525,16 +527,17 @@ private fun HomeIndicatorTiles(
         )
     }
 
+    // Ordre demandé : pas à gauche, puis énergie, puis distance.
     if (stacked) {
         Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            kcalTile(Modifier.fillMaxWidth())
             stepsTile(Modifier.fillMaxWidth())
+            kcalTile(Modifier.fillMaxWidth())
             distanceTile(Modifier.fillMaxWidth())
         }
     } else {
         Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            kcalTile(Modifier.weight(1f))
             stepsTile(Modifier.weight(1f))
+            kcalTile(Modifier.weight(1f))
             distanceTile(Modifier.weight(1f))
         }
     }
@@ -716,6 +719,25 @@ private fun ProgressRing(
                         topLeft = Offset(inset, inset),
                         size = ringSize,
                         style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    )
+                }
+                // Point-curseur à l'extrémité de l'arc de progression : marque
+                // visiblement la position actuelle sur l'anneau.
+                val sweep = if (animated >= 1f) {
+                    360f * (animated - floor(animated)).coerceIn(0f, 1f)
+                } else {
+                    360f * animated.coerceIn(0f, 1f)
+                }
+                if (sweep > 0.01f) {
+                    val angleRad = Math.toRadians((-90f + sweep).toDouble())
+                    val ringRadius = (size.minDimension - stroke) / 2f
+                    val cursorRadius = stroke * 0.9f
+                    val cx = size.width / 2f + ringRadius * cos(angleRad).toFloat()
+                    val cy = size.height / 2f + ringRadius * sin(angleRad).toFloat()
+                    drawCircle(
+                        color = if (animated >= 1f) overlayColor else baseColor,
+                        radius = cursorRadius,
+                        center = Offset(cx, cy),
                     )
                 }
             }

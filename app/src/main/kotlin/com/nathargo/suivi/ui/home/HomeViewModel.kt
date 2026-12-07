@@ -15,7 +15,6 @@ import com.nathargo.suivi.data.sync.SyncManager
 import com.nathargo.suivi.data.sync.SyncManager.SyncState
 import com.nathargo.suivi.domain.activity.SportDays
 import com.nathargo.suivi.domain.results.DailyResult
-import com.nathargo.suivi.domain.steps.StepMetrics
 import com.nathargo.suivi.domain.model.Profile
 import com.nathargo.suivi.log.SuiviLog
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -260,10 +259,9 @@ class HomeViewModel @Inject constructor(
         val result = todayResult ?: return sessionRows
         if (result.walkingSteps <= 0) return sessionRows
 
-        val walkingDistanceKm = profile?.heightCm
-            ?.takeIf { it > 0.0 }
-            ?.let { StepMetrics.distanceKm(result.walkingSteps, it) }
-            ?: 0.0
+        // Distance de la couche résultat : mesurée sinon estimée par la
+        // foulée (même règle que les onglets de détail).
+        val walkingDistanceKm = result.walkingDistanceKm
         // Calories de marche estimées : activité nette du jour moins les
         // sessions sportives (jamais comptées deux fois, règle C2/D4).
         val walkingKcal = (result.netKcal - result.sportKcal).coerceAtLeast(0.0)

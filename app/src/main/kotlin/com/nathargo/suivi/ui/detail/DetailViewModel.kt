@@ -80,6 +80,8 @@ data class DayLap(
     val netKcal: Double,
     /** Séance recouvrant le lap (lien vers la fiche d'activité), sinon null. */
     val linkedSessionId: String?,
+    /** Vrai si le lap est couvert par une séance sportive (elle le représente dans la liste). */
+    val coveredBySport: Boolean,
 )
 
 /** Contenu spécifique à la vue Jour : barres horaires + laps + sessions. */
@@ -88,7 +90,10 @@ data class DayDetail(
     val hourlyNote: String?,
     val laps: List<DayLap>,
     val sessions: List<SessionRow>,
-    val phoneWalkText: String?,
+    /** Ligne de référence en tête (calories) : BMR de minuit à l'heure actuelle. */
+    val bmrLineText: String?,
+    /** Ligne de référence en tête (distance) : marche du quotidien, hors séances. */
+    val walkLineText: String?,
 )
 
 data class DetailUiState(
@@ -463,12 +468,17 @@ class DetailViewModel @Inject constructor(
         val sessionRows = sessions
             .filter { entity ->
                 when (metric) {
-                    StatMetric.STEPS -> entity.steps > 0
+                    // Pas : séances sportives en liste ; la marche quotidienne
+                    // est portée par les laps de temps.
+                    StatMetric.STEPS -> runCatching { ActivityType.valueOf(entity.typeName) }
+                        .getOrDefault(ActivityType.OTHER).isSport
                     StatMetric.DISTANCE_KM -> entity.distanceKm > 0.0
+                    // Énergie : toutes les séances du jour apparaissent, la
+                    // valeur seule (kcal) diffère de ligne en ligne.
                     StatMetric.CALORIES_TOTAL,
                     StatMetric.CALORIES_ACTIVE_NET,
                     StatMetric.CALORIES_ACTIVE_GROSS,
-                    -> entity.totalKcal > 0.0 || entity.activeKcal > 0.0
+                    -> true
                     else -> false
                 }
             }
@@ -492,36 +502,49 @@ class DetailViewModel @Inject constructor(
                     origin = entity.dataOrigin,
                 )
             }
-            .sortedBy { it.startMillis }
+            // Du plus récent au plus ancien sur la journée.
+            .sortedByDescending { it.startMillis }
 
-        val phoneWalkText = dayResult
-            ?.takeIf { it.walkingSteps > 0 || (it.netKcal > 0.0 && it.sportKcal < it.netKcal) }
-            ?.let { day ->
-                val walkingNet = day.netKcal - day.sportKcal
-                when (metric) {
-                    StatMetric.CALORIES_TOTAL,
-                    StatMetric.CALORIES_ACTIVE_NET,
-                    StatMetric.CALORIES_ACTIVE_GROSS,
-                    -> "Journée (hors séances) : %.0f kcal nettes".format(
-                        Locale.FRANCE,
-                        walkingNet.coerceAtLeast(0.0),
-                    )
-                    StatMetric.DISTANCE_KM,
-                    StatMetric.STEPS,
-                    -> "Journée (hors séances) : %,d pas".format(
-                        Locale.FRANCE,
-                        day.walkingSteps,
-                    )
-                    else -> null
-                }
-            }
+        // Ligne de référence en tête de liste, calculée par l'app :
+        // - énergie : BMR de minuit à l'heure actuelle (proratisé par la couche
+        //   résultat pour le jour en cours, journée complète pour les jours passés) ;
+        // - distance : marche du quotidien hors séances (mesurée sinon foulée).
+        val isToday = date == LocalDate.now()
+        val spanLabel = if (isToday) {
+            "00:00 → %s".format(Locale.FRANCE, timeFormatter.format(java.time.LocalTime.now()))
+        } else {
+            "journée"
+        }
+        val bmrLineText = if (caloriesMetric && dayResult != null) {
+            "Métabolisme de base (%s) · %s %s".format(
+                Locale.FRANCE,
+                spanLabel,
+                formatValue(dayResult.bmrKcal, metric),
+                metric.unitLabel,
+            )
+        } else {
+            null
+        }
+        val walkLineText = if (metric == StatMetric.DISTANCE_KM && dayResult != null &&
+            (dayResult.walkingDistanceKm > 0.0 || dayResult.walkingSteps > 0)
+        ) {
+            "Marche du quotidien, hors séances (%s) · %s %s".format(
+                Locale.FRANCE,
+                spanLabel,
+                formatValue(dayResult.walkingDistanceKm, metric),
+                metric.unitLabel,
+            )
+        } else {
+            null
+        }
 
         return DayDetail(
             hourly = slots,
             hourlyNote = hourlyNote,
             laps = laps,
             sessions = sessionRows,
-            phoneWalkText = phoneWalkText,
+            bmrLineText = bmrLineText,
+            walkLineText = walkLineText,
         )
     }
 
@@ -568,6 +591,7 @@ class DetailViewModel @Inject constructor(
             } else {
                 0.0
             }
+            val covering = coveringSession(lap.startMillis, lap.endMillis, sessions)
             DayLap(
                 startMillis = lap.startMillis,
                 endMillis = lap.endMillis,
@@ -576,24 +600,26 @@ class DetailViewModel @Inject constructor(
                 distanceKm = distanceKm,
                 distanceMeasured = measured,
                 netKcal = netKcal,
-                linkedSessionId = coveringSessionId(lap.startMillis, lap.endMillis, sessions),
+                linkedSessionId = covering?.id,
+                coveredBySport = covering?.let { runCatching { ActivityType.valueOf(it.typeName) }
+                    .getOrDefault(ActivityType.OTHER).isSport } == true,
             )
         }
     }
 
     /** Séance recouvrant le plus le créneau [start ; end], null si aucune. */
-    private fun coveringSessionId(
+    private fun coveringSession(
         startMillis: Long,
         endMillis: Long,
         sessions: List<ActivitySessionEntity>,
-    ): String? = sessions
+    ): ActivitySessionEntity? = sessions
         .map { session ->
             val overlap = minOf(endMillis, session.endMillis) - maxOf(startMillis, session.startMillis)
             session to overlap
         }
         .filter { (_, overlap) -> overlap > 0 }
         .maxByOrNull { (_, overlap) -> overlap }
-        ?.first?.id
+        ?.first
 
     private companion object {
         const val TAG = "DetailVM"

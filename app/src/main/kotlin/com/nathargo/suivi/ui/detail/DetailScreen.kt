@@ -529,12 +529,43 @@ private fun DaySourcesCard(
 
             when (state.metric) {
                 StatMetric.STEPS -> {
-                    // Une ligne par lap de temps (style V0.2.8), séparée par un
-                    // trait : horaires + pas seulement. Distance et kcal
-                    // nettes restent dans la fiche d'activité (lap rattaché
-                    // à une séance) ou la note de bas de liste.
-                    val visibleLaps = dayDetail.laps.filter { it.steps > 0 }
-                    if (visibleLaps.isEmpty()) {
+                    // Une ligne par entrée, du plus récent au plus ancien :
+                    // séances sportives (clic → fiche) et laps de marche
+                    // quotidienne hors séances sportives, séparées par un trait.
+                    data class Entry(
+                        val startMillis: Long,
+                        val label: String,
+                        val detail: String,
+                        val clickableId: String?,
+                        val isSport: Boolean,
+                    )
+                    val entries = buildList {
+                        dayDetail.sessions.forEach { session ->
+                            add(
+                                Entry(
+                                    startMillis = session.startMillis,
+                                    label = session.label,
+                                    detail = session.timeRangeText + " · " + session.valueText,
+                                    clickableId = session.sessionId,
+                                    isSport = session.type.isSport,
+                                ),
+                            )
+                        }
+                        dayDetail.laps
+                            .filter { it.steps > 0 && !it.coveredBySport }
+                            .forEach { lap ->
+                                add(
+                                    Entry(
+                                        startMillis = lap.startMillis,
+                                        label = formatTimeRange(lap.startMillis, lap.endMillis),
+                                        detail = "%,d pas".format(Locale.FRANCE, lap.steps),
+                                        clickableId = lap.linkedSessionId,
+                                        isSport = false,
+                                    ),
+                                )
+                            }
+                    }.sortedByDescending { it.startMillis }
+                    if (entries.isEmpty()) {
                         Text(
                             "Aucun laps de pas connu pour ce jour (comptage continu du téléphone " +
                                 "ou donnée indisponible).",
@@ -542,47 +573,19 @@ private fun DaySourcesCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    visibleLaps.forEachIndexed { index, lap ->
+                    entries.forEachIndexed { index, entry ->
                         if (index > 0) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                         }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (lap.linkedSessionId != null) {
-                                        Modifier.clickable { lap.linkedSessionId?.let(onOpenActivity) }
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .padding(vertical = 8.dp),
-                        ) {
-                            Text(
-                                formatTimeRange(lap.startMillis, lap.endMillis),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                "%,d pas".format(Locale.FRANCE, lap.steps),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    dayDetail.phoneWalkText?.let {
-                        if (visibleLaps.isNotEmpty()) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                        }
                         SessionLine(
-                            label = "Marche quotidienne",
-                            detail = it,
-                            highlight = false,
-                            clickable = false,
-                            onClick = {},
+                            label = entry.label,
+                            detail = entry.detail,
+                            highlight = entry.isSport,
+                            clickable = entry.clickableId != null,
+                            onClick = { entry.clickableId?.let(onOpenActivity) },
                         )
                     }
-                    if (visibleLaps.isNotEmpty()) {
+                    if (entries.isNotEmpty()) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                         Text(
                             "Distance et kcal nettes de chaque activité : fiche d'activité (au clic) ; " +
@@ -595,8 +598,29 @@ private fun DaySourcesCard(
                 }
 
                 else -> {
+                    // Ligne de référence calculée par l'app, en tête de liste :
+                    // BMR minuit → maintenant (énergie) ou marche du quotidien
+                    // hors séances (distance).
+                    val referenceText = when (state.metric) {
+                        StatMetric.DISTANCE_KM -> dayDetail.walkLineText
+                        StatMetric.CALORIES_TOTAL,
+                        StatMetric.CALORIES_ACTIVE_NET,
+                        StatMetric.CALORIES_ACTIVE_GROSS,
+                        -> dayDetail.bmrLineText
+                        else -> null
+                    }
+                    referenceText?.let {
+                        SessionLine(
+                            label = it.substringBefore(" · "),
+                            detail = it.substringAfter(" · "),
+                            highlight = false,
+                            clickable = false,
+                            onClick = {},
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    }
                     dayDetail.sessions.forEachIndexed { index, session ->
-                        if (index > 0) {
+                        if (index > 0 || referenceText != null) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                         }
                         SessionLine(
@@ -607,19 +631,7 @@ private fun DaySourcesCard(
                             onClick = { session.sessionId?.let(onOpenActivity) },
                         )
                     }
-                    dayDetail.phoneWalkText?.let {
-                        if (dayDetail.sessions.isNotEmpty()) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                        }
-                        SessionLine(
-                            label = "Marche quotidienne",
-                            detail = it,
-                            highlight = false,
-                            clickable = false,
-                            onClick = {},
-                        )
-                    }
-                    if (dayDetail.sessions.isEmpty() && dayDetail.phoneWalkText == null) {
+                    if (dayDetail.sessions.isEmpty() && referenceText == null) {
                         Text(
                             "Aucune donnée détaillée pour ce jour.",
                             style = MaterialTheme.typography.bodySmall,

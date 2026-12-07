@@ -80,6 +80,7 @@ import com.nathargo.suivi.log.SuiviLog
 import com.nathargo.suivi.ui.activity.ActivityDetailScreen
 import com.nathargo.suivi.ui.chrome.ChromeViewModel
 import com.nathargo.suivi.ui.detail.DetailScreen
+import com.nathargo.suivi.ui.home.AllTrainingsScreen
 import com.nathargo.suivi.ui.home.HomeScreen
 import com.nathargo.suivi.ui.home.SportWeekScreen
 import com.nathargo.suivi.ui.profile.ProfileScreen
@@ -110,6 +111,7 @@ private object Destinations {
     const val SYNC = "synchro"
     const val SOURCES = "sources"
     const val SPORT_WEEK = "sport-semaine"
+    const val SPORT_ALL = "sport-entrainements"
     const val OBJECTIVES = "objectifs"
     const val INDICATIONS = "indications"
     const val LICENCES = "licences"
@@ -142,6 +144,13 @@ fun SuiviApp() {
         }
     }
 
+    // Navigation en pile simple (sans popUpTo) : utilisée pour l'ouverture
+    // d'une fiche d'activité, pour que le geste retour ramène sur la page
+    // d'origine (accueil, calories, synchro…) et non sur la racine.
+    val push: (String) -> Unit = { route ->
+        navController.navigate(route) { launchSingleTop = true }
+    }
+
     val openHome: () -> Unit = {
         scope.launch { drawerState.close() }
         navController.navigate(Destinations.HOME) {
@@ -167,6 +176,7 @@ fun SuiviApp() {
         Destinations.ACTIVITY -> "Détail d'activité"
         Destinations.DETAIL -> "Historique"
         Destinations.SPORT_WEEK -> "Sport de la semaine"
+        Destinations.SPORT_ALL -> "Tous les entraînements"
         else -> "Suivi d'activité"
     }
 
@@ -274,7 +284,7 @@ fun SuiviApp() {
                         if (page == 0) {
                             HomeScreen(
                                 onOpenDetail = { metric -> navigate(Destinations.detail(metric)) },
-                                onOpenActivity = { sessionId -> navigate(Destinations.activity(sessionId)) },
+                                onOpenActivity = { sessionId -> push(Destinations.activity(sessionId)) },
                                 onOpenProfile = openBodyData,
                                 onOpenSportWeek = { navigate(Destinations.SPORT_WEEK) }
                             )
@@ -289,7 +299,7 @@ fun SuiviApp() {
                 ) {
                     DetailScreen(
                         onBack = { navController.popBackStack() },
-                        onOpenActivity = { sessionId -> navigate(Destinations.activity(sessionId)) },
+                        onOpenActivity = { sessionId -> push(Destinations.activity(sessionId)) },
                     )
                 }
                 composable(
@@ -300,7 +310,7 @@ fun SuiviApp() {
                 }
                 composable(Destinations.SYNC) {
                     SyncScreen(
-                        onOpenActivity = { sessionId -> navigate(Destinations.activity(sessionId)) },
+                        onOpenActivity = { sessionId -> push(Destinations.activity(sessionId)) },
                     )
                 }
                 composable(Destinations.SOURCES) {
@@ -308,7 +318,13 @@ fun SuiviApp() {
                 }
                 composable(Destinations.SPORT_WEEK) {
                     SportWeekScreen(
-                        onOpenActivity = { sessionId -> navigate(Destinations.activity(sessionId)) },
+                        onOpenActivity = { sessionId -> push(Destinations.activity(sessionId)) },
+                        onOpenAllTrainings = { push(Destinations.SPORT_ALL) },
+                    )
+                }
+                composable(Destinations.SPORT_ALL) {
+                    AllTrainingsScreen(
+                        onOpenActivity = { sessionId -> push(Destinations.activity(sessionId)) },
                     )
                 }
                 composable(Destinations.OBJECTIVES) {

@@ -155,6 +155,7 @@ object Consolidation {
             date = day?.date ?: LocalDate.MIN,
             steps = steps,
             walkingSteps = walkingSteps,
+            walkingDistanceKm = walkingDistanceKm,
             distanceKm = distanceKm,
             netKcal = netKcal,
             grossKcal = grossKcal,
