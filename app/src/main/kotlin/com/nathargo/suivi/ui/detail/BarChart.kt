@@ -64,7 +64,9 @@ fun BarChart(
 
     if (buckets.isNotEmpty()) {
         SideEffect {
-            SuiviLog.i(
+            // Niveau debug : exécuté à chaque recomposition, un log info
+            // remplirait le logcat en production.
+            SuiviLog.d(
                 "BarChart",
                 "affichage : ${buckets.size} barres, max=${axisText(rawMax)}, " +
                     "échelle=${axisText(scaleMax)}, barres>0=${buckets.count { it.value > 0.0 }}",
