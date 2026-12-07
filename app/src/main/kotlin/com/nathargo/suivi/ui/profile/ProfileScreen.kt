@@ -1,6 +1,9 @@
 package com.nathargo.suivi.ui.profile
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -22,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,6 +33,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,6 +62,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
@@ -131,7 +138,20 @@ fun ProfileScreen(
 
         LatestMeasureHeader(entries.firstOrNull())
 
-        BodyTrendChart(entries)
+        BodySeriesChart(
+            title = "Poids",
+            series = entries.filter { it.weightKg != null }.sortedBy { it.timestampMillis },
+            valueOf = { it.weightKg },
+            unitLabel = "kg",
+            color = MaterialTheme.colorScheme.primary,
+        )
+        BodySeriesChart(
+            title = "Masse grasse",
+            series = entries.filter { it.bodyFatPercent != null }.sortedBy { it.timestampMillis },
+            valueOf = { it.bodyFatPercent },
+            unitLabel = "%",
+            color = MaterialTheme.colorScheme.tertiary,
+        )
 
         HistorySection(
             entries = entries,
@@ -202,9 +222,9 @@ private fun LatestMeasureHeader(latest: BodyMeasurementEntity?) {
             }
             Text(
                 if (latest.writtenToHealthConnect) {
-                    "Provenance : saisi app · écrit dans Santé Connect"
+                    "Provenance : saisie manuelle · écrite dans Santé Connect"
                 } else {
-                    "Provenance : saisi app (local)"
+                    "Provenance : saisie manuelle (local)"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -225,34 +245,47 @@ private fun Metric(label: String, value: String, unit: String) {
 }
 
 /**
- * Évolution de la composition corporelle (type Basic-Fit) : nuage de points
- * relié par des courbes, double axe — poids (kg, à gauche, couleur primaire)
- * et masse grasse (% , à droite, couleur tertiaire). Une courbe n'est tracée
- * que si au moins deux mesures portent la donnée.
+ * Évolution d'une mesure (poids, masse grasse…) : un graphe par donnée —
+ * nuage de points relié par courbes, date en abscisse, valeur et unité en
+ * ordonnée (échelle propre, 5 graduations). Rien ne s'affiche sous 2 mesures.
  */
 @Composable
-private fun BodyTrendChart(entries: List<BodyMeasurementEntity>) {
-    val weighted = entries.filter { it.weightKg != null }.sortedBy { it.timestampMillis }
-    val fatEntries = entries.filter { it.bodyFatPercent != null }.sortedBy { it.timestampMillis }
-    if (weighted.size < 2 && fatEntries.size < 2) return
-
-    val primary = MaterialTheme.colorScheme.primary
-    val tertiary = MaterialTheme.colorScheme.tertiary
+private fun BodySeriesChart(
+    title: String,
+    series: List<BodyMeasurementEntity>,
+    valueOf: (BodyMeasurementEntity) -> Double?,
+    unitLabel: String,
+    color: Color,
+) {
+    if (series.size < 2) return
+    val scale = Scale.of(series.mapNotNull(valueOf), unitLabel = unitLabel) ?: return
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
 
-    val weightScale = Scale.of(weighted.mapNotNull { it.weightKg }, unitLabel = "kg")
-    val fatScale = Scale.of(fatEntries.mapNotNull { it.bodyFatPercent }, unitLabel = "%")
+    // Tracé progressif : la courbe se dessine de gauche à droite à chaque
+    // changement de série (ajout, suppression, modification d'une mesure).
+    val drawProgress = remember { Animatable(1f) }
+    LaunchedEffect(series) {
+        drawProgress.snapTo(0f)
+        drawProgress.animateTo(
+            1f,
+            animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
+        )
+    }
 
     Column {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            LegendDot(primary, "Poids (kg)")
-            if (fatScale != null) LegendDot(tertiary, "Masse grasse (%)")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            LegendDot(color, "$title ($unitLabel)")
         }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(180.dp),
+                .height(160.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Column(
@@ -264,7 +297,7 @@ private fun BodyTrendChart(entries: List<BodyMeasurementEntity>) {
             ) {
                 (0..4).forEach { i ->
                     Text(
-                        weightScale?.tickText(i) ?: "",
+                        scale.tickText(i),
                         fontSize = 8.sp,
                         color = labelColor,
                     )
@@ -289,28 +322,8 @@ private fun BodyTrendChart(entries: List<BodyMeasurementEntity>) {
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
                     strokeWidth = 1f,
                 )
-                if (weightScale != null && weighted.size >= 2) {
-                    drawSeries(weighted, { it.weightKg }, weightScale, primary)
-                }
-                if (fatScale != null && fatEntries.size >= 2) {
-                    drawSeries(fatEntries, { it.bodyFatPercent }, fatScale, tertiary)
-                }
-            }
-            if (fatScale != null) {
-                Column(
-                    modifier = Modifier
-                        .width(38.dp)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    horizontalAlignment = Alignment.Start,
-                ) {
-                    (0..4).forEach { i ->
-                        Text(
-                            fatScale.tickText(i),
-                            fontSize = 8.sp,
-                            color = labelColor,
-                        )
-                    }
+                clipRect(right = size.width * drawProgress.value) {
+                    drawSeries(series, valueOf, scale, color)
                 }
             }
         }
@@ -318,8 +331,8 @@ private fun BodyTrendChart(entries: List<BodyMeasurementEntity>) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            weighted.firstOrNull()?.let { Text(xLabel(it), fontSize = 8.sp, color = labelColor) }
-            weighted.lastOrNull()?.let { Text(xLabel(it), fontSize = 8.sp, color = labelColor) }
+            series.firstOrNull()?.let { Text(xLabel(it), fontSize = 8.sp, color = labelColor) }
+            series.lastOrNull()?.let { Text(xLabel(it), fontSize = 8.sp, color = labelColor) }
         }
     }
 }
@@ -459,64 +472,138 @@ private fun HistorySection(
     }
 }
 
-/** Section profil compacte : âge et sexe seulement (poids/taille viennent des mesures). */
+/**
+ * Section profil réduite à un résumé (âgé × sexe) avec menu « ⋮ » : une fois
+ * l'âge renseigné, il n'y a rien à voir ni modifier au quotidien — l'édition
+ * (âge, sexe) et l'import depuis le profil du téléphone vivent dans le menu.
+ */
 @Composable
 private fun ProfileSection(state: ProfileFormState, viewModel: ProfileViewModel) {
     val context = LocalContext.current
+    var menuOpen by remember { mutableStateOf(false) }
+    var editorOpen by remember { mutableStateOf(false) }
     val contactsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted) viewModel.importAgeFromPhone() else viewModel.onPhoneProfilePermissionDenied()
+        if (granted) {
+            viewModel.importAgeFromPhone()
+            viewModel.save()
+        } else {
+            viewModel.onPhoneProfilePermissionDenied()
+        }
     }
+
     Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Profil", style = MaterialTheme.typography.titleSmall)
-            OutlinedTextField(
-                value = state.ageYears,
-                onValueChange = viewModel::onAgeChange,
-                label = { Text("Âge (années)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                "Santé Connect n'expose pas la date de naissance : importez l'âge " +
-                    "depuis le profil du téléphone ou saisissez-le.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            OutlinedButton(
-                onClick = {
-                    val granted = androidx.core.content.ContextCompat.checkSelfPermission(
-                        context,
-                        android.Manifest.permission.READ_CONTACTS,
-                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                    if (granted) {
-                        viewModel.importAgeFromPhone()
-                    } else {
-                        contactsLauncher.launch(android.Manifest.permission.READ_CONTACTS)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Importer l'âge depuis le profil du téléphone")
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = state.sex == Sex.MALE,
-                    onClick = { viewModel.onSexChange(Sex.MALE) },
-                    label = { Text("Homme") },
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Profil", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    profileSummary(state),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                FilterChip(
-                    selected = state.sex == Sex.FEMALE,
-                    onClick = { viewModel.onSexChange(Sex.FEMALE) },
-                    label = { Text("Femme") },
-                )
+                state.error?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                if (state.saved) {
+                    Text("Profil enregistré.", style = MaterialTheme.typography.bodySmall)
+                }
             }
-            Button(onClick = viewModel::save, modifier = Modifier.fillMaxWidth()) {
-                Text("Enregistrer le profil")
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "Menu profil")
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Modifier l'âge et le sexe") },
+                        onClick = {
+                            menuOpen = false
+                            editorOpen = true
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Importer l'âge depuis le profil du téléphone") },
+                        onClick = {
+                            menuOpen = false
+                            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                                context,
+                                android.Manifest.permission.READ_CONTACTS,
+                            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                            if (granted) {
+                                viewModel.importAgeFromPhone()
+                                viewModel.save()
+                            } else {
+                                contactsLauncher.launch(android.Manifest.permission.READ_CONTACTS)
+                            }
+                        },
+                    )
+                }
             }
         }
     }
+
+    if (editorOpen) {
+        ProfileEditorDialog(
+            state = state,
+            viewModel = viewModel,
+            onDismiss = { editorOpen = false },
+        )
+    }
+}
+
+private fun profileSummary(state: ProfileFormState): String = buildString {
+    val age = state.ageYears.takeIf { it.isNotBlank() }
+    append(if (age != null) "$age ans" else "âge non renseigné")
+    append(" · ")
+    append(if (state.sex == Sex.MALE) "Homme" else "Femme")
+}
+
+/** Édition occasionnelle du profil : âge et sexe, enregistrés explicitement. */
+@Composable
+private fun ProfileEditorDialog(
+    state: ProfileFormState,
+    viewModel: ProfileViewModel,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Modifier le profil") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = state.ageYears,
+                    onValueChange = viewModel::onAgeChange,
+                    label = { Text("Âge (années)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = state.sex == Sex.MALE,
+                        onClick = { viewModel.onSexChange(Sex.MALE) },
+                        label = { Text("Homme") },
+                    )
+                    FilterChip(
+                        selected = state.sex == Sex.FEMALE,
+                        onClick = { viewModel.onSexChange(Sex.FEMALE) },
+                        label = { Text("Femme") },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                viewModel.save()
+                onDismiss()
+            }) { Text("Enregistrer") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Annuler") }
+        },
+    )
 }
 
 /**
