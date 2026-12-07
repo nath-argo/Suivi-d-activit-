@@ -1,57 +1,41 @@
-# Suivi d'activité — APK V1.1-beta (release minifiée)
+# APK — Suivi d'activité
 
-APK **release** (R8 minifié, signé clé debug) construit depuis la branche [`livrable-1`](https://github.com/nath-argo/Suivi-d-activit-/tree/livrable-1) (PR #1).
+APKs publiés par **Vibe Code** (ce canal). Rappel versioning : tant que c'est
+Vibe Code qui publie, ce sont des versions **build** (`VX.Y… build`) — jamais
+release ni audit, qui proviennent d'autres outils ayant accès au projet.
+
+## Suivi-V1.2-beta-build.apk
+
+- **Version** : V1.2-beta (build), versionCode 15 — publiée le 07/12/2026
+- **SHA-256** : `0c7cac3437b81f00cb8f7a392c132434ee020e46582a4cf8fb443cb66648ef3e`
+- **Contenu du cycle V1.2** :
+  - fix calories horaires : répartition des enregistrements longs (Google Fit)
+    sur les créneaux couverts — plus de tout concentré à 00:00 ;
+  - cartes Vitesse et Dénivelé (courbe de points, pas de barres) pour les
+    sports et la marche > 30 min ; D+ par tranches (ElevationGained, seuil
+    anti-bruit 0,5 m) — profil d'altitude continu indisponible en SDK 1.1.0 ;
+  - pager plein écran sans prévisualisation (dezoom supprimé) ;
+  - abscisse horaire détaillée : graduations toutes les 2 h (écran large)
+    ou 3 h ;
+  - squelette de chargement au style des barres du graphe (48 demi-heures) ;
+  - tuiles accueil : remplissage complet de l'espace (plus de trous),
+    icônes Material (pas, distance, flamme, haltère), rappel d'objectif ;
+  - page **Objectifs** (menu latéral) en 2 parties : activités (pas, distance,
+    énergie, jours de sport / semaine) et corporel (poids, masse grasse) ;
+    raccourcis depuis Activités et Données corporelles ; format « 24,5 »
+    imposé (rouge sinon) ;
+  - marche quotidienne récapitulée en tête des activités du jour ; notes de
+    calcul (foulée, MET) déplacées dans les pages détaillées pas/distance ;
+  - page **Indications** (notice utilisateur) au menu latéral ;
+  - page **Licences** + LICENCES.md (composants tiers, Apache 2.0) ;
+  - version et date de publication affichées en bas du menu latéral
+    (« Version V1.2-beta (build) »).
 
 ## Installation
 
-1. Télécharger [Suivi-V1.1-beta.apk](https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V1.1-beta.apk)
-2. L'ouvrir sur le téléphone (Android 9 / API 28 minimum) — s'installe par-dessus les versions précédentes (même signature, versionCode 14)
-3. Vérifier l'empreinte SHA-256 : [SHA256SUMS](https://github.com/nath-argo/Suivi-d-activit-/blob/apk/v0-poc/SHA256SUMS)
+1. Télécharger `Suivi-V1.2-beta-build.apk`.
+2. Vérifier le SHA-256 (fichier `SHA256SUMS`).
+3. Autoriser l'installation d'APK de cette source, puis installer.
 
-Si « problème lors de l'analyse du package » : retélécharger (téléchargement incomplet).
-
-## Contenu V1.1-beta (versionCode 14)
-
-**Versioning** : V1.0-beta est une version **build** (vibe code) — V0 = alpha, V1 = beta ;
-les versions audit et release du même numéro seront créées par l'outil d'audit puis le
-3ᵉ vérificateur.
-
-- **R5 — calories d'activité recalculées par l'app** : la marche journalière est
-  recalculée (MET selon vitesse supposée 4,5 km/h, net = MET×poids×h − BMR×h) sur
-  la distance importée hors sessions sportives (D4), sinon dérivée des pas
-  (foulée 0,413×taille) ; valeur importée en repli uniquement. 21 km ne donnent
-  plus 192 kcal mais ≈ 970 kcal nettes (cf. `docs/regles-calcul-v1.md` §5.1).
-- **Sport de la semaine** : la case affiche un indicateur « N j / 7 » (jours
-  distincts avec séance sportive, hors marche et randonnée) ; la liste complète
-  des séances (type, jour, horaire, km, kcal, pas) est dans un écran dédié,
-  cliquable vers la fiche d'activité.
-- **Données corporelles** : profil réduit au résumé (« 25 ans · Homme »), édition
-  dans le menu ⋮ ; deux graphes séparés Poids (kg) et Masse grasse (%), abscisse
-  = dates, tracé animé ; provenance « saisie manuelle ».
-- **Graphes animés (style Google Health)** : barres qui montent à chaque
-  changement, transition fondu + glissement entre graphes, transitions de pages
-  (glissement + fondu) dans toute l'app, squelette de barres ondulantes pendant
-  le chargement d'une période.
-- **Vue Mois** : tronquée au jour en cours (pas de bulles pour les jours futurs).
-- **Accueil** : tuiles « Énergie dépensée / Nombre de pas / Distance parcourue »
-  sans badge de provenance, ouverture directe sur la vue JOUR du détail ;
-  bouton « Aujourd'hui » dans le détail ; tirer-pour-actualiser fiable.
-- **Nouveau logo** : coureur dont la tête est un cœur, dégradé Material You sur
-  fond uni, icône thémée Android 13+.
-- **Base V0.2.9** : saisie « 24,5 » stricte, kcal nettes par lap, âge importable
-  depuis le profil du téléphone, corrections d'audit v0.2.8.
-
-### Ajouts V1.1-beta
-
-- **Test de fusion des pas (CDC D8)** : carte « Lancer le test » dans l'écran
-  Sources — sonde de 500 pas écrite sur la fenêtre la plus fournie du jour,
-  total relu avant/après, sonde supprimée. Interprétation affichée
-  (ADDITION / FUSION / PARTIEL) → décide de la stratégie d'écriture de V3 ;
-  résultat à consigner dans `docs/observations-sources.md`.
-- **Graphes Poids / Masse grasse** : échelle du bas vers le haut, abscisse =
-  date réelle des enregistrements, mesure unique = point seul (courbe reliée
-  dès 2 mesures).
-- **Swipe horizontal** entre Activités ↔ Données corporelles, avec
-  prévisualisation de l'écran voisin (menu latéral inutile pour changer).
-- **Total en valeur** : pastille ronde colorée, valeur grande et en gras
-  (jour, semaine, mois, année) ; totaux des listes en gras.
+Les versions antérieures (V1.0-beta, V1.1-beta) sont conservées dans
+l'historique git de cette branche.
