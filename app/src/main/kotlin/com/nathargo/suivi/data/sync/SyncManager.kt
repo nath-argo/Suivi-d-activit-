@@ -54,18 +54,22 @@ class SyncManager @Inject constructor(
     suspend fun syncNow(days: Int = 60) {
         mutex.withLock {
             val available = healthConnectRepository.isAvailable()
-            val granted = if (available) healthConnectRepository.hasAllPermissions() else false
+            val granted = if (available) healthConnectRepository.hasEssentialPermissions() else false
             stateFlow.update { it.copy(available = available, permissionsGranted = granted) }
             if (!available || !granted) {
                 // Synchro ignorée : la raison est rendue visible partout (bulle,
                 // écran synchro) au lieu d'un silence que l'utilisateur lit
-                // comme « le bouton ne fonctionne pas ».
+                // comme « le bouton ne fonctionne pas ». Seules les permissions
+                // essentielles bloquent — exiger les 18 produisait un faux
+                // « problème de synchro » quand l'appareil n'expose pas tous
+                // les types comme accorderables.
                 val reason = if (!available) {
                     "Santé Connect n'est pas disponible sur cet appareil."
                 } else {
-                    val grantedCount = healthConnectRepository.grantedPermissions().size
-                    val totalCount = healthConnectRepository.requiredPermissions.size
-                    "Autorisations Santé Connect incomplètes ($grantedCount/$totalCount) : synchronisation bloquée."
+                    val grantedCount = healthConnectRepository.grantedPermissions()
+                        .intersect(healthConnectRepository.essentialPermissions).size
+                    val totalCount = healthConnectRepository.essentialPermissions.size
+                    "Autorisations Santé Connect essentielles manquantes ($grantedCount/$totalCount) : synchronisation bloquée."
                 }
                 SuiviLog.i(TAG, "synchro ignorée : disponible=$available, permissions=$granted")
                 stateFlow.update { it.copy(running = false, error = reason) }

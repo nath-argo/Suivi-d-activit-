@@ -3,6 +3,7 @@ package com.nathargo.suivi
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.tween
@@ -319,6 +320,17 @@ fun SuiviApp() {
                 composable(Destinations.LICENCES) {
                     LicencesScreen()
                 }
+            }
+
+            // Geste retour : depuis Données corporelles (2e page du pager),
+            // revenir sur Activités plutôt que quitter l'app.
+            BackHandler(enabled = currentRoute == Destinations.HOME && pagerState.currentPage == 1) {
+                scope.launch { pagerState.animateScrollToPage(0) }
+            }
+            // Geste retour avec le menu latéral ouvert : le fermer d'abord.
+            // Déclaré après celui du pager pour lui être prioritaire.
+            BackHandler(enabled = drawerState.isOpen) {
+                scope.launch { drawerState.close() }
             }
         }
             }

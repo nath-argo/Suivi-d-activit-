@@ -89,6 +89,36 @@ class HealthConnectRepository @Inject constructor(
     fun isAvailable(): Boolean =
         HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
 
+    /**
+     * Permissions essentielles au pipeline du jour (agrégats pas / distance /
+     * calories, séances d'exercice, BMR) : la synchro ne doit être bloquée que
+     * si l'une de celles-ci manque. Les autres (constantes vitales, puissance,
+     * vitesse, altitude…) restent demandées mais sont optionnelles : certains
+     * appareils ne les exposent pas comme types accorderables séparément, et
+     * les exiger toutes produisait un faux « problème de synchro » alors que
+     * tout ce qui est affichable côté Santé Connect est autorisé.
+     */
+    val essentialPermissions: Set<String> = setOf(
+        HealthPermission.getReadPermission(StepsRecord::class),
+        HealthPermission.getReadPermission(DistanceRecord::class),
+        HealthPermission.getReadPermission(ExerciseSessionRecord::class),
+        HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
+        HealthPermission.getReadPermission(BasalMetabolicRateRecord::class),
+    )
+
+    /** Vrai si les permissions essentielles au pipeline du jour sont accordées. */
+    suspend fun hasEssentialPermissions(): Boolean {
+        if (!isAvailable()) return false
+        return runCatching {
+            HealthConnectClient.getOrCreate(context)
+                .permissionController
+                .getGrantedPermissions()
+                .containsAll(essentialPermissions)
+        }.onFailure {
+            SuiviLog.e(TAG, "lecture des permissions Health Connect impossible", it)
+        }.getOrDefault(false)
+    }
+
     suspend fun hasAllPermissions(): Boolean {
         if (!isAvailable()) return false
         return runCatching {
@@ -130,13 +160,13 @@ class HealthConnectRepository @Inject constructor(
             )
             var chosen: DailyStats? = null
             for (origin in SourceHierarchy.WALKING_REFERENCE_ORIGINS) {
+                // Agrégat principal : métriques essentielles uniquement.
                 val aggregate = runCatching {
                     client.aggregate(
                         AggregateRequest(
                             metrics = setOf(
                                 StepsRecord.COUNT_TOTAL,
                                 DistanceRecord.DISTANCE_TOTAL,
-                                ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL,
                                 TotalCaloriesBurnedRecord.ENERGY_TOTAL,
                                 BasalMetabolicRateRecord.BASAL_CALORIES_TOTAL,
                             ),
@@ -148,19 +178,38 @@ class HealthConnectRepository @Inject constructor(
                     SuiviLog.w(TAG, "agrégat Health Connect impossible pour $date ($origin) : ${it.message}")
                 }.getOrNull()
 
+                // Calories actives : lecture séparée et optionnelle — la
+                // permission n'est pas accordable sur tous les appareils, et
+                // un échec ne doit jamais priver le jour de ses pas/distance.
+                val activeKcal = aggregate?.let {
+                    runCatching {
+                        client.aggregate(
+                            AggregateRequest(
+                                metrics = setOf(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL),
+                                timeRangeFilter = timeRange,
+                                dataOriginFilter = setOf(DataOrigin(origin)),
+                            ),
+                        )
+                    }.getOrNull()?.get(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)?.inKilocalories
+                }
+
                 if (aggregate != null) {
                     val steps = (aggregate[StepsRecord.COUNT_TOTAL] ?: 0L).toInt()
                     val distanceKm = aggregate[DistanceRecord.DISTANCE_TOTAL]?.inKilometers ?: 0.0
-                    val activeKcal = aggregate[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories ?: 0.0
                     val totalKcal = aggregate[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories
                     val basalKcal = aggregate[BasalMetabolicRateRecord.BASAL_CALORIES_TOTAL]?.inKilocalories ?: 0.0
-                    if (steps > 0 || distanceKm > 0.0 || activeKcal > 0.0 || basalKcal > 0.0) {
+                    // Repli quand les calories actives ne sont pas publiées :
+                    // net = total − basal (jamais négatif).
+                    val netKcal = activeKcal
+                        ?: totalKcal?.let { (it - basalKcal).coerceAtLeast(0.0) }
+                        ?: 0.0
+                    if (steps > 0 || distanceKm > 0.0 || netKcal > 0.0 || basalKcal > 0.0) {
                         chosen = DailyStats(
                             date = date,
                             steps = steps,
                             distanceKm = distanceKm,
-                            grossKcal = totalKcal ?: (activeKcal + basalKcal),
-                            netKcal = activeKcal,
+                            grossKcal = totalKcal ?: (netKcal + basalKcal),
+                            netKcal = netKcal,
                             bmrKcal = basalKcal,
                             provenance = StatsProvenance.HEALTH_CONNECT,
                         )

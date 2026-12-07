@@ -323,7 +323,7 @@ class HomeViewModel @Inject constructor(
     fun refreshHealthConnectState() {
         viewModelScope.launch {
             val available = healthConnectRepository.isAvailable()
-            val granted = if (available) healthConnectRepository.hasAllPermissions() else false
+            val granted = if (available) healthConnectRepository.hasEssentialPermissions() else false
             healthConnect.update { it.copy(available = available, permissionsGranted = granted) }
             if (available && granted) {
                 syncNow()
@@ -333,11 +333,11 @@ class HomeViewModel @Inject constructor(
 
     fun onHealthConnectPermissionsResult(granted: Set<String>) {
         viewModelScope.launch {
-            val missing = healthConnectPermissions - granted
-            if (missing.isNotEmpty()) {
-                SuiviLog.w(TAG, "permissions Health Connect manquantes : $missing")
+            val missingEssential = healthConnectRepository.essentialPermissions - granted
+            if (missingEssential.isNotEmpty()) {
+                SuiviLog.w(TAG, "permissions Health Connect essentielles manquantes : $missingEssential")
                 healthConnect.update {
-                    it.copy(permissionsGranted = false, error = "Permissions Santé Connect incomplètes")
+                    it.copy(permissionsGranted = false, error = "Autorisations Santé Connect essentielles manquantes")
                 }
                 return@launch
             }

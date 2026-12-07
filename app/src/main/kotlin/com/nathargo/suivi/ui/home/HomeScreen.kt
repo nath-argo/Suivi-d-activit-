@@ -184,12 +184,13 @@ fun HomeScreen(
         state = pullState,
         modifier = Modifier.fillMaxSize(),
     ) {
-        // UI adaptative (guide Android adaptive apps) : en fenêtre large
-        // (paysage, écran partagé, fenêtre flottante ≥ 600 dp), les indicateurs
-        // s'empilent à gauche et les activités du jour passent à droite ;
-        // en compact, tout reste en colonne unique.
+        // UI adaptative (guide Android adaptive apps) : deux volets seulement
+        // en fenêtre vraiment large (≥ 840 dp). Entre 600 et 840 dp (miroir,
+        // écran partagé redimensionné), la colonne unique reste plus lisible —
+        // le passage brutal aux deux volets à 600 dp rendait le redimensionnement
+        // de fenêtre instable (volets écrasés, états perdus).
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val expanded = maxWidth >= 600.dp
+            val expanded = maxWidth >= 840.dp
             if (expanded) {
                 Column(
                     modifier = Modifier
