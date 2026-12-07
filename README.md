@@ -5,28 +5,26 @@ l'installation depuis cette source ; Play Protect peut afficher
 « Problème lors de l'analyse du package » juste après l'installation :
 ce message disparaît de lui-même une fois l'analyse terminée.
 
-## Suivi-V1.11-beta-build.apk (versionCode 24)
+## Suivi-V1.12-beta-build.apk (versionCode 25)
 
-SHA-256 : `231729fe8ac13d9a11a0c22f0ed52e41d96dc3f346158d52bd237983a9086e01`
+SHA-256 : `089bf619c30983c96654e3598e971e9a338af9562007acca906c81e52c9a956e`
 
-Contenu du cycle (indicateurs du jour débloqués) :
+Contenu du cycle (listes d'activités du jour) :
 
-- **Indicateurs journaliers qui restaient figés** : cause trouvée — une ligne
-  du jour d'origine Santé Connect bloquait définitivement le recomptage du
-  téléphone (verrou sans expiration) ; si les sources de référence ne
-  publiaient plus ensuite, pas / distance / calories restaient sur la valeur
-  du matin toute la journée. Désormais le verrou ne s'applique que si la
-  ligne Santé Connect est fraîche (fenêtre de 10 min, règle pure
-  `DayLinePolicy` testée) ; au-delà, le podomètre du téléphone reprend le
-  comptage, et Santé Connect reprend la main dès qu'il republie (une seule
-  source à la fois, jamais de somme).
-- Conservé : graphes et listes du jour (laps de pas détaillés, séances +
-  marche quotidienne + total, barres horaires 30 min), compteur rafraîchi
-  périodiquement (3 min) avec garde anti-écrasement, synchro sans silence
-  (raison affichée, timeout 60 s), tuiles sans double cercle avec
-  enroulement continu, logo cœur + éclair adaptatif.
+- **Accueil** : la carte « Activités du jour » liste les activités du plus
+  récent au plus ancien ; chaque ligne affiche les horaires début–fin, la
+  durée, les calories, puis les pas, la distance et la vitesse moyenne si
+  applicables. Clic sur une séance → fiche d'activité complète.
+- **Onglets détail (Pas, Distance, Calories)** : total du jour en tête de
+  liste, puis une valeur seule par ligne (horaires + valeur). Les autres
+  données (distance, kcal, vitesse, provenance) sont visibles uniquement
+  dans la fiche d'activité, ouverte au clic. Onglet Pas : séances contenant
+  des pas + laps libres de la marche du quotidien (horaires + pas).
+- Conservé : graphes horaires 30 min au-dessus des listes, déverrouillage
+  du compteur du jour (fenêtre de fraîcheur D10, V1.11), synchro sans
+  silence, tuiles à double anneau avec enroulement continu.
 
 ### Vérification
 
 145 tests unitaires verts · `apksigner verify` OK ·
-`aapt2 dump badging` : versionCode='24' versionName='1.11-beta'
+`aapt2 dump badging` : versionCode='25' versionName='1.12-beta'
