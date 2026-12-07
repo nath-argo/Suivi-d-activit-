@@ -220,13 +220,18 @@ fun HomeScreen(
                     banners()
                     // Tuiles compactes sur une ligne : icône visible, double
                     // anneau (360° = objectif), valeur colorée au centre.
+                    // Hauteur intrinsèque obligatoire : un enfant « weight»
+                    // d'une Column scrollable reçoit l'espace restant (0 quand
+                    // la liste d'activités dépasse l'écran — tuiles invisibles,
+                    // régression V1.16/V1.17, notamment en paysage ou fenêtre
+                    // réduite). Les tuiles ne dépendent donc d'aucun espace
+                    // restant : elles s'affichent toujours, quelle que soit la
+                    // longueur de la liste ou la taille de la fenêtre.
                     HomeIndicatorTiles(
                         state = state,
                         onOpenDetail = onOpenDetail,
                         stacked = false,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     sportCard()
                     activitiesCard()
