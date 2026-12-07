@@ -6,6 +6,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.nathargo.suivi.data.db.ActivitySessionDao
 import com.nathargo.suivi.data.db.DailyStatsDao
+import com.nathargo.suivi.data.db.ObjectiveDao
 import com.nathargo.suivi.data.db.SyncRecordDao
 import com.nathargo.suivi.data.db.SuiviDatabase
 import dagger.Module
@@ -22,6 +23,23 @@ import javax.inject.Singleton
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class ApplicationScope
+
+/** V3 → V4 : table objectives (objectifs d'activités et corporels). */
+private val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS objectives (" +
+                "id INTEGER PRIMARY KEY NOT NULL, " +
+                "dailySteps INTEGER NOT NULL DEFAULT 0, " +
+                "dailyDistanceKm REAL NOT NULL DEFAULT 0, " +
+                "dailyKcal REAL NOT NULL DEFAULT 0, " +
+                "weeklySportDays INTEGER NOT NULL DEFAULT 0, " +
+                "targetWeightKg REAL NOT NULL DEFAULT 0, " +
+                "targetBodyFatPercent REAL NOT NULL DEFAULT 0, " +
+                "updatedAtMillis INTEGER NOT NULL DEFAULT 0)",
+        )
+    }
+}
 
 /** V2 → V3 : table body_measurements (composition corporelle historisée). */
 private val MIGRATION_2_3 = object : Migration(2, 3) {
@@ -51,7 +69,7 @@ object AppModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): SuiviDatabase =
         Room.databaseBuilder(context, SuiviDatabase::class.java, "suivi.db")
-            .addMigrations(MIGRATION_2_3)
+            .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
             .build()
 
     @Provides
@@ -65,4 +83,7 @@ object AppModule {
 
     @Provides
     fun provideSyncRecordDao(database: SuiviDatabase): SyncRecordDao = database.syncRecordDao()
+
+    @Provides
+    fun provideObjectiveDao(database: SuiviDatabase): ObjectiveDao = database.objectiveDao()
 }

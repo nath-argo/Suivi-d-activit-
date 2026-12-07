@@ -159,14 +159,45 @@ interface BodyMeasurementDao {
     suspend fun delete(id: Long)
 }
 
+/**
+ * Objectifs de l'utilisateur (ligne unique, id = 1) : journaliers d'activités
+ * (pas, distance, énergie), jours de sport par semaine et cibles corporelles
+ * (poids, masse grasse). Valeur 0 = objectif non défini (pas de rappel).
+ */
+@Entity(tableName = "objectives")
+data class ObjectiveEntity(
+    @PrimaryKey val id: Int = 1,
+    val dailySteps: Int = 0,
+    val dailyDistanceKm: Double = 0.0,
+    val dailyKcal: Double = 0.0,
+    val weeklySportDays: Int = 0,
+    val targetWeightKg: Double = 0.0,
+    val targetBodyFatPercent: Double = 0.0,
+    val updatedAtMillis: Long = 0,
+)
+
+@Dao
+interface ObjectiveDao {
+
+    @Query("SELECT * FROM objectives WHERE id = 1")
+    fun observe(): Flow<ObjectiveEntity?>
+
+    @Query("SELECT * FROM objectives WHERE id = 1")
+    suspend fun get(): ObjectiveEntity?
+
+    @Upsert
+    suspend fun upsert(item: ObjectiveEntity)
+}
+
 @Database(
     entities = [
         DailyStatsEntity::class,
         ActivitySessionEntity::class,
         SyncRecordEntity::class,
         BodyMeasurementEntity::class,
+        ObjectiveEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class SuiviDatabase : RoomDatabase() {
@@ -174,4 +205,5 @@ abstract class SuiviDatabase : RoomDatabase() {
     abstract fun activitySessionDao(): ActivitySessionDao
     abstract fun syncRecordDao(): SyncRecordDao
     abstract fun bodyMeasurementDao(): BodyMeasurementDao
+    abstract fun objectiveDao(): ObjectiveDao
 }

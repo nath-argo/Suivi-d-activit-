@@ -86,6 +86,7 @@ private val shortDayFormat = DateTimeFormatter.ofPattern("dd/MM", Locale.FRANCE)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
+    onOpenObjectives: () -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -130,6 +131,10 @@ fun ProfileScreen(
         ) {
             Icon(Icons.Filled.Add, contentDescription = null)
             Text("  Ajouter une mesure")
+        }
+
+        TextButton(onClick = onOpenObjectives) {
+            Text("Objectifs corporels")
         }
 
         entryNote?.let { note ->
