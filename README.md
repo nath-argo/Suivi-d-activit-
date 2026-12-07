@@ -5,6 +5,32 @@ l'installation depuis cette source ; Play Protect peut afficher
 « Problème lors de l'analyse du package » juste après l'installation :
 ce message disparaît de lui-même une fois l'analyse terminée.
 
+## Suivi-V1.16-beta-build.apk (versionCode 29)
+
+SHA-256 : `a05c117e24223f665c5aedf6fb5cadcd049748bd9808c3e0ad893e8e4b13a871`
+
+Contenu du cycle (accueil sans doublon + pas réservés à la marche) :
+
+- **Liste « Activités » (accueil) restructurée, zéro doublon** :
+  1. **« Marche quotidienne total »** en tête (recap : pas, distance, kcal de
+     tous les laps de marche, couche résultat) ;
+  2. puis **chaque activité ligne par ligne**, du plus récent au plus ancien :
+     **laps de marche** (début-fin, pas, kcal, distance) et **séances
+     importées** (nom de l'entraînement s'il existe, début-fin, kcal,
+     distance) ; un lap couvert par une séance n'est **jamais répété** —
+     aucune superposition d'horaire.
+- **Le pas réservé à la famille marche** (marche, randonnée) dans toutes les
+  listes et fiches : pour musculation, course, vélo… la ligne porte kcal,
+  distance, horaires — le comptage de pas doublonnant le podomètre n'est plus
+  affiché.
+- **Onglets de détail alignés** : un lap couvert par n'importe quelle séance
+  n'est plus répété ; la séance porteuse représente sa période (Pas inclut
+  toute séance avec des pas, Énergie toutes les séances, Distance les km).
+
+### Vérification
+
+145 tests unitaires verts · `apksigner verify` OK ·
+`aapt2 dump badging` : versionCode='29' versionName='1.16-beta'
 ## Suivi-V1.15-beta-build.apk (versionCode 28)
 
 SHA-256 : `b678a3e8eb2c28f1e0f51efc0392cc6ff89d06a1c4a35dbae3388039b1073a31`
