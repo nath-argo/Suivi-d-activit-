@@ -57,6 +57,9 @@ Chaîne réelle : Decathlon Coach / Outdoor / Kiprun Pacer → **Decathlon Hub**
 Malgré la synchro, HC ne reçoit pas d'enregistrements signés Decathlon : tout arrive agrégé sous
 provenance Google.
 
+**Observation confirmée (déc. 2026)** : Decathlon Hub n'écrit **pas** directement dans Health
+Connect ; il n'interagit qu'avec Google Health / Google Fit. Voir docs/observations-sources.md.
+
 Conséquences :
 - La priorité par dataOrigin seule ne suffit pas. Triage en deux temps : type d'enregistrement +
   métadonnées (nom de session, type d'exercice, présence GPS/fréquence cardiaque, plages horaires),
@@ -220,8 +223,21 @@ Placées en V3 ; peuvent être avancées en V2 si l'écran de détail d'activit�
 
 - Charge hebdomadaire/mensuelle par filtre (heures par sport, heures actives, distances courues/marchées).
 - Appareils connectés : bracelet (Fitbit Air), montre sport (Kiprun Race 500).
+  Le Fitbit Air passe par Google Health (pas d'écriture directe dans HC) :
+  intégration à définir à la réception — pistes : **tuile BPM** (FC du jour /
+  repos) et **onglet Santé** (BPM, SpO2, respiration, sommeil…) alimentés
+  par ce que Google écrit effectivement dans HC (cartographier à l'écran
+  Sources, jamais d'hypothèse). Voir docs/observations-sources.md.
+- Retrait de Google Fit : possible uniquement si l'app compte de manière
+  **fiable** pas, distance et calories de la marche quotidienne + BMR
+  (décision utilisateur) ; sinon Google Fit reste référence du triage D10.
 - Objectifs personnalisés, extensions VO2max/allure, enregistrement GPS propre si utile
   (avec les règles batterie du §6.3), et toute évolution définie après retour d'usage.
+- **Objectifs par type de sport** (V2/V3, demande utilisateur) : objectif total de
+  séances + sous-objectifs par discipline (N musculation, N course à pied, N vélo…),
+  chaque objectif étant hebdomadaire ou mensuel au choix ; éventuellement un planning
+  des séances prévues (à cadrer plus tard). La randonnée compte comme sport depuis
+  V1.6 (seule la marche quotidienne est exclue).
 
 ---
 
@@ -268,3 +284,108 @@ Le détail opératoire et le statut sont dans docs/plan-livrables.md.
 - Compte utilisateur, cloud, synchronisation hors Health Connect.
 - Rappels, coaching, réseaux sociaux.
 - Toute prédiction ou recommandation « IA ».
+
+---
+
+## 11. Notes pour la prochaine version (recueil utilisateur, à traiter en V1.19+)
+
+### Correctifs UI / libellés
+
+- **Mini-activités de marche non labellisées** : dans les onglets Calories et
+  Distance, certaines petites périodes de marche apparaissent sans le
+  libellé « Marche » — l'horaire début-fin apparaît en premier et le type
+  n'est pas identifiable. À corriger : libellé du type visible en tête de
+  ligne pour toutes les lignes d'activité (laps comme séances).
+- **Distance totale qui déborde du cadre** : sur la page Distance, le total
+  journalier dépasse de son encadré. À corriger (contrainte de largeur /
+  auto-ajustement du texte).
+
+### Nouvelle page « Sport »
+
+- 3e page dans la navigation, **entre Activité et Données corporelle**.
+- En haut : cases indicateurs de la **semaine** (lundi → dimanche) :
+  - nombre de **séances de musculation** ;
+  - **distance parcourue en course à pieds** ;
+  - **calories consommées sur la semaine / objectif hebdo** (objectif
+    journalier × 7).
+- En dessous : **liste simple des activités sportives** (hors marche
+  quotidienne), du plus récent au plus ancien.
+
+### V1.20 — édition manuelle des lignes d'activité et révision de la formule de marche
+
+Implémenté (en attente de validation utilisateur pour la formule) :
+
+- **Édition des lignes d'activité** : chaque ligne (accueil, onglets Pas /
+  Distance / Énergie) expose « Corriger » — heure de début, heure de fin,
+  distance (« 24,5 » uniquement, vide = inchangée). La correction est
+  persistée (table `activity_overrides`, Room v5), réversible (« Supprimer
+  la correction » restaure les données importées) et l'app recalcule les
+  kcal avec la formule. Corrections incluses dans le regroupement existant
+  (StepLaps fusionne les laps consécutifs ≤ 10 min).
+- **Brut et net affichés** : quand le brut diffère du net de plus de 0,5
+  kcal, la ligne affiche « brut X » à côté du net. Cas des séances Google
+  Fit « totales 196, active 0 » : la source n'écrit pas
+  ActiveCaloriesBurned (le total contient le BMR) → net déduit =
+  brut − BMR × durée (R5.2, `Consolidation.sessionDisplayKcal`).
+- **Formule de marche révisée (R5.1, proposition à valider)** :
+  - brut = MET(vitesse réelle du lap) × poids × durée(h) — inchangé ;
+  - net = min(brut − BMR×durée ; **1,0 kcal/km/kg × distance × poids**)
+    quand la distance est connue, jamais négatif
+    (`WalkingCalories.SLOW_WALK_CAP_KCAL_PER_KM_PER_KG`).
+  - Justification (anomalie constatée : 480 m en 30 min → 76 kcal) : le
+    MET×durée surestime les laps mêlant arrêt et marche ; le plafond
+    1,0 kcal/km/kg reste généreux (la marche très lente coûte réellement
+    plus que le repère 0,5) et n'est jamais actif aux vitesses usuelles
+    (4,5 km/h → 0,52 ; 6 km/h → 0,64 ; 2 km/h → 0,92 kcal/km/kg).
+
+### V1.21 — correction dans la fiche d'activité et déduplication des séances
+
+Retour utilisateur sur V1.20 :
+
+- **Le « Corriger » quitte les listes** (accueil, onglets) : chaque ligne est
+  cliquable vers la fiche d'activité — séances Health Connect comme laps de
+  marche du quotidien (nouvelle fiche « lap », même pipeline StepLaps). La
+  correction (heure début/fin, distance) se fait dans la fiche ; les lignes
+  des indicateurs (calories, distance, pas) reflètent les valeurs corrigées
+  et les kcal recalculées (fonctions pures, persistées dans
+  `activity_overrides`, réversibles).
+- **Déduplication des séances importées** (constat : 3 lignes commençant à
+  15:29 pour un seul entraînement, écrites par des applications différentes) :
+  règle pure `SessionDeduplication` — deux séances se chevauchant sur ≥ 50 %
+  de la plus courte sont le même événement ; on conserve la plus longue,
+  puis la plus fiable (hiérarchie des sources), déterminisme par id. Jamais
+  de fusion de valeurs ; l'import reste idempotent, le journal de synchro
+  conserve tout le brut.
+
+### V1.22 (à venir) — révision des formules marche + musculation, et récap des jours précédents
+
+- **Révision des formules de calories (marche, musculation)** : mise en accord
+  avec l'utilisateur avant tout codage. Données de référence : homme 25 ans,
+  191 cm, 84,4 kg, 15 % de masse grasse (BMR Katch-McArdle ≈ 1 920 kcal/j,
+  80 kcal/h). Constat : les séances de marche importées affichent les
+  **valeurs de la source** (ex. 121 brut / 64 net pour 3,04 km en 58 min)
+  alors que le recalcul app donne ≈ 228 brut / 151 net (MET 2,8 à
+  3,1 km/h) — décider : recalculer les séances de marche comme les laps
+  (source conservée à titre indicatif dans la fiche). Musculation : MET
+  actuel 4,5 fixe (compendium) — à revoir ensemble (durée effective vs
+  durée de séance, séries/repos).
+- **Récap à 0 pour les jours précédents** : la ligne « Marche du quotidien,
+  hors séances » (vue Jour, entre le graphique et les lignes d'activités)
+  et le BMR du jour affichent 0 pour les jours passés — la consolidation
+  walking (laps/recap, D10) n'est calculée que pour le jour courant.
+  À faire : calculer les totaux de marche du quotidien pour tous les jours
+  historisés, pas seulement aujourd'hui.
+
+### Rappel des reports antérieurs (déjà consignés)
+
+- Test de fusion des pas (D8) : en attente du retour appareil →
+  docs/observations-sources.md.
+- Structure du recalcul des calories (net/brut, adopté vs recalculé) :
+  à rediscuter et figer ensemble avant modification (R5/D5).
+- Objectifs par type de sport (total séances + sous-objectifs par sport,
+  semaine ou mois), éventuellement planning : V2/V3.
+- Fitbit Air : tuile BPM + onglet Santé (BPM et constantes) : après
+  réception du bracelet.
+- Sauvegarde physique et en ligne automatique : V2.
+- Carte des déplacements du jour (osmdroid, tracés ExerciseRoute) : V3
+  (livrable 10).

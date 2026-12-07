@@ -4,7 +4,7 @@ Ordre et statut (CDC : docs/cahier-des-charges.md, sections versions et §8).
 
 | # | Livrable | Contenu | Version | Statut |
 |---|----------|---------|---------|--------|
-| 1 | Fondations | Projet Kotlin/Compose, permissions, écran Sources (cartographie des provenances, formats, sessions) + test de fusion des pas (D8/D10) | V0 + V1 | À faire |
+| 1 | Fondations | Projet Kotlin/Compose, permissions, écran Sources (cartographie des provenances, formats, sessions) + test de fusion des pas (D8/D10) | V0 + V1 | En cours — V0 (POC téléphone) livrée, V1 (écran Sources + test de fusion) à faire |
 | 2 | Poids | Lecture, historique, saisie → écriture HC | V0/V3 | À faire |
 | 3 | BMR | Profil + Katch-McArdle / Mifflin-St Jeor | V0 | À faire |
 | 4 | Marche corrigée segmentée | Segments 5 min / 500 m / 250 m, MET par vitesse, calibration, édition + alertes | V0 | À faire |

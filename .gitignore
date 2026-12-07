@@ -1,0 +1,18 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+app/build/
+domain/build/
+
+# Kotlin/Native & KSP local artifacts
+.kotlin/
+
+# Artefacts APK locaux (publication sur apk/v0-poc uniquement)
+SHA256SUMS
+*.apk
