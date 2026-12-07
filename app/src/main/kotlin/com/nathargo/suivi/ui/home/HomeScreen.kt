@@ -183,6 +183,8 @@ fun HomeScreen(
                 progress = state.objectives.dailyKcal.takeIf { it > 0.0 }
                     ?.let { (kcal / it).toFloat().coerceIn(0f, 1f) },
                 accent = MaterialTheme.colorScheme.tertiary,
+                container = MaterialTheme.colorScheme.tertiaryContainer,
+                onContainer = MaterialTheme.colorScheme.onTertiaryContainer,
                 onClick = { onOpenDetail("CALORIES_TOTAL") },
                 icon = {
                     Icon(
@@ -202,6 +204,8 @@ fun HomeScreen(
                 progress = state.objectives.dailySteps.takeIf { it > 0 }
                     ?.let { (steps.toFloat() / it).coerceIn(0f, 1f) },
                 accent = MaterialTheme.colorScheme.primary,
+                container = MaterialTheme.colorScheme.primaryContainer,
+                onContainer = MaterialTheme.colorScheme.onPrimaryContainer,
                 onClick = { onOpenDetail("STEPS") },
                 icon = {
                     Icon(
@@ -221,6 +225,8 @@ fun HomeScreen(
                 progress = state.objectives.dailyDistanceKm.takeIf { it > 0.0 }
                     ?.let { (distanceKm / it).toFloat().coerceIn(0f, 1f) },
                 accent = MaterialTheme.colorScheme.secondary,
+                container = MaterialTheme.colorScheme.secondaryContainer,
+                onContainer = MaterialTheme.colorScheme.onSecondaryContainer,
                 onClick = { onOpenDetail("DISTANCE_KM") },
                 icon = {
                     DistanceIcon(
@@ -365,8 +371,8 @@ private fun SportDaysCard(
             .clickable(onClick = onClick),
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -375,7 +381,7 @@ private fun SportDaysCard(
                     IndicatorIcons.sportDays,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
                 Text("Sport cette semaine", style = MaterialTheme.typography.labelLarge)
             }
@@ -384,11 +390,12 @@ private fun SportDaysCard(
                     "$sportDays",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
                 Text(
                     "/ 7 par semaine",
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                     modifier = Modifier.padding(bottom = 4.dp),
                 )
             }
@@ -412,7 +419,7 @@ private fun BannerCard(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         ),
     ) {
@@ -441,13 +448,15 @@ private fun IndicatorTile(
     objective: String?,
     progress: Float?,
     accent: Color,
+    container: Color,
+    onContainer: Color,
     onClick: () -> Unit,
     icon: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val reached = progress != null && progress >= 1f
     val valueColor by animateColorAsState(
-        targetValue = if (reached) MaterialTheme.colorScheme.tertiary else accent,
+        targetValue = if (reached) onContainer else accent,
         animationSpec = tween(400),
         label = "tileValueColor",
     )
@@ -457,8 +466,8 @@ private fun IndicatorTile(
             .clickable(onClick = onClick),
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
+            containerColor = container,
+            contentColor = onContainer,
         ),
     ) {
         Column(
@@ -481,7 +490,7 @@ private fun IndicatorTile(
                 Text(
                     title,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = onContainer.copy(alpha = 0.85f),
                     maxLines = 1,
                 )
             }
@@ -517,7 +526,7 @@ private fun IndicatorTile(
                         Text(
                             it,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = onContainer.copy(alpha = 0.75f),
                             maxLines = 1,
                             softWrap = false,
                         )
@@ -551,7 +560,7 @@ private fun ProgressRing(
             val outerInset = stroke / 2
             val outerSize = Size(size.minDimension - stroke, size.minDimension - stroke)
             drawArc(
-                color = baseColor.copy(alpha = 0.22f),
+                color = baseColor.copy(alpha = 0.30f),
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
