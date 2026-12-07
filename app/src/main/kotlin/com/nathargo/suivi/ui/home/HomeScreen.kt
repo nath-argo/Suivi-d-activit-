@@ -34,12 +34,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,13 +56,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nathargo.suivi.data.steps.StepSensorState
 import com.nathargo.suivi.domain.activity.ActivityType
 import com.nathargo.suivi.log.SuiviLog
 import com.nathargo.suivi.ui.common.DistanceIcon
 import com.nathargo.suivi.ui.common.IndicatorIcons
+import com.nathargo.suivi.ui.common.SyncPullToRefresh
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -81,7 +78,6 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     var permissionsRequested by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -94,20 +90,9 @@ fun HomeScreen(
         }
     }
 
-    // Synchro par tirage vers le bas (gestuelle standard Android) ; la synchro
-    // automatique au démarrage et l'écran Synchro restent inchangés.
-    // Contournement du comportement de PullToRefreshBox (material3 1.3.x) : si
-    // la synchro est déjà en cours ou très courte, isRefreshing retombe avant
-    // la fin du geste et le rafraîchissement semble inopérant — on garantit
-    // une fenêtre visible d'au moins 600 ms après chaque geste.
-    val pullState = rememberPullToRefreshState()
-    var refreshWindow by remember { mutableStateOf(false) }
-    LaunchedEffect(syncState.running) {
-        if (!syncState.running && refreshWindow) {
-            delay(600)
-            refreshWindow = false
-        }
-    }
+    // Synchro par tirage vers le bas (gestuelle standard Android) : le
+    // composant partagé (V1.3) gère la synchro et la fenêtre visible de
+    // l'indicateur, identiquement sur toutes les pages hors panneau latéral.
     val dateHeader: @Composable () -> Unit = {
         Text(
             DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE)
@@ -177,15 +162,7 @@ fun HomeScreen(
         TodayActivitiesCard(activities = state.todayActivities, onOpenActivity = onOpenActivity)
     }
 
-    PullToRefreshBox(
-        isRefreshing = syncState.running || refreshWindow,
-        onRefresh = {
-            refreshWindow = true
-            viewModel.syncNow()
-        },
-        state = pullState,
-        modifier = Modifier.fillMaxSize(),
-    ) {
+    SyncPullToRefresh(modifier = Modifier.fillMaxSize()) {
         // UI adaptative (guide Android adaptive apps) : deux volets seulement
         // en fenêtre vraiment large (≥ 840 dp). Entre 600 et 840 dp (miroir,
         // écran partagé redimensionné), la colonne unique reste plus lisible —

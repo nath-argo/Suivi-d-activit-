@@ -532,17 +532,10 @@ private fun DaySourcesCard(
                     // Une ligne par entrée, du plus récent au plus ancien :
                     // séances sportives (clic → fiche) et laps de marche
                     // quotidienne hors séances sportives, séparées par un trait.
-                    data class Entry(
-                        val startMillis: Long,
-                        val label: String,
-                        val detail: String,
-                        val clickableId: String?,
-                        val isSport: Boolean,
-                    )
                     val entries = buildList {
                         dayDetail.sessions.forEach { session ->
                             add(
-                                Entry(
+                                DetailEntry(
                                     startMillis = session.startMillis,
                                     label = session.label,
                                     detail = session.timeRangeText + " · " + session.valueText,
@@ -555,7 +548,7 @@ private fun DaySourcesCard(
                             .filter { it.steps > 0 && !it.coveredBySport }
                             .forEach { lap ->
                                 add(
-                                    Entry(
+                                    DetailEntry(
                                         startMillis = lap.startMillis,
                                         label = formatTimeRange(lap.startMillis, lap.endMillis),
                                         detail = "%,d pas".format(Locale.FRANCE, lap.steps),
@@ -619,19 +612,61 @@ private fun DaySourcesCard(
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                     }
-                    dayDetail.sessions.forEachIndexed { index, session ->
+                    // Chaque donnée compilée conservée a sa ligne, du plus
+                    // récent au plus ancien : séances sportives + laps de
+                    // marche quotidienne portant la donnée de l'onglet
+                    // (kcal nettes par lap en énergie, km par lap en distance).
+                    val entries = buildList {
+                        dayDetail.sessions.forEach { session ->
+                            add(
+                                DetailEntry(
+                                    startMillis = session.startMillis,
+                                    label = session.label,
+                                    detail = session.timeRangeText + " · " + session.valueText,
+                                    clickableId = session.sessionId,
+                                    isSport = session.type.isSport,
+                                ),
+                            )
+                        }
+                        dayDetail.laps
+                            .filter {
+                                val hasData = when (state.metric) {
+                                    StatMetric.DISTANCE_KM -> it.distanceKm > 0.0
+                                    else -> it.netKcal > 0.0
+                                }
+                                hasData && !it.coveredBySport
+                            }
+                            .forEach { lap ->
+                                val valueText = when (state.metric) {
+                                    StatMetric.DISTANCE_KM ->
+                                        "%.2f km".format(Locale.FRANCE, lap.distanceKm)
+                                    else ->
+                                        "%.0f kcal".format(Locale.FRANCE, lap.netKcal)
+                                }
+                                add(
+                                    DetailEntry(
+                                        startMillis = lap.startMillis,
+                                        label = formatTimeRange(lap.startMillis, lap.endMillis),
+                                        detail = valueText,
+                                        clickableId = lap.linkedSessionId,
+                                        isSport = false,
+                                    ),
+                                )
+                            }
+                    }.sortedByDescending { it.startMillis }
+                    entries.forEachIndexed { index, entry ->
                         if (index > 0 || referenceText != null) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                         }
                         SessionLine(
-                            label = session.label,
-                            detail = session.timeRangeText + " · " + session.valueText,
-                            highlight = session.type.isSport,
-                            clickable = session.sessionId != null,
-                            onClick = { session.sessionId?.let(onOpenActivity) },
+                            label = entry.label,
+                            detail = entry.detail,
+                            highlight = entry.isSport,
+                            clickable = entry.clickableId != null,
+                            onClick = { entry.clickableId?.let(onOpenActivity) },
                         )
                     }
-                    if (dayDetail.sessions.isEmpty() && referenceText == null) {
+                    if (entries.isEmpty() && referenceText == null) {
                         Text(
                             "Aucune donnée détaillée pour ce jour.",
                             style = MaterialTheme.typography.bodySmall,
@@ -652,6 +687,15 @@ private fun DaySourcesCard(
         }
     }
 }
+
+/** Ligne fusionnée de la liste du jour : séance sportive ou lap de marche. */
+private data class DetailEntry(
+    val startMillis: Long,
+    val label: String,
+    val detail: String,
+    val clickableId: String?,
+    val isSport: Boolean,
+)
 
 @Composable
 private fun SessionLine(

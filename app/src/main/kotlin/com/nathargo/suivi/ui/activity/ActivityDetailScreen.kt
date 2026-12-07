@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nathargo.suivi.domain.activity.ActivityType
 import com.nathargo.suivi.domain.activity.Terrain
 import com.nathargo.suivi.ui.common.IndicatorIcons
 import com.nathargo.suivi.ui.common.SyncPullToRefresh
@@ -96,7 +97,12 @@ fun ActivityDetailScreen(
                     MetricRow("Distance", "%.2f km".format(Locale.FRANCE, state.distanceKm))
                     MetricRow("Calories totales", "%.0f kcal".format(Locale.FRANCE, state.totalKcal))
                     MetricRow("Calories actives", "%.0f kcal".format(Locale.FRANCE, state.activeKcal))
-                    MetricRow("Pas", "%,d".format(Locale.FRANCE, state.steps))
+                    // Pas uniquement pour la famille marche : pour les autres
+                    // entraînements, le comptage doublonne le podomètre du
+                    // téléphone et est moins fiable que distance / vitesse.
+                    if (state.type == ActivityType.WALKING || state.type == ActivityType.HIKING) {
+                        MetricRow("Pas", "%,d".format(Locale.FRANCE, state.steps))
+                    }
                     MetricRow("Vitesse moyenne", "%.1f km/h".format(Locale.FRANCE, state.avgSpeedKmh))
                     if (state.avgSpeedKmh > 0.0) {
                         val paceMinutes = 60.0 / state.avgSpeedKmh
