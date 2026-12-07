@@ -10,8 +10,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DirectionsRun
@@ -105,6 +109,10 @@ fun SuiviApp() {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
+    // Swipe horizontal entre les deux écrans principaux (prévisualisation de
+    // l'écran voisin sur les bords) ; l'état survit aux navigations détail.
+    val pagerState = rememberPagerState(pageCount = { 2 })
+
     val navigate: (String) -> Unit = { route ->
         scope.launch { drawerState.close() }
         navController.navigate(route) {
@@ -122,9 +130,13 @@ fun SuiviApp() {
         }
     }
 
+    val openBodyData: () -> Unit = {
+        navigate(Destinations.HOME)
+        scope.launch { pagerState.animateScrollToPage(1) }
+    }
+
     val title = when (currentRoute) {
-        Destinations.HOME -> "Activités"
-        Destinations.PROFILE -> "Données corporelles"
+        Destinations.HOME -> if (pagerState.currentPage == 1) "Données corporelles" else "Activités"
         Destinations.SYNC -> "Synchro"
         Destinations.SOURCES -> "Sources"
         Destinations.ACTIVITY -> "Détail d'activité"
@@ -143,6 +155,10 @@ fun SuiviApp() {
                         currentRoute = currentRoute,
                         onClose = { scope.launch { drawerState.close() } },
                         onNavigate = navigate,
+                        onOpenBodyData = {
+                            scope.launch { drawerState.close() }
+                            openBodyData()
+                        },
                         onOpenHealthConnectSettings = {
                             scope.launch { drawerState.close() }
                             openHealthConnectSettings(context)
@@ -177,14 +193,17 @@ fun SuiviApp() {
             bottomBar = {
                 NavigationBar {
                     NavigationBarItem(
-                        selected = currentRoute == Destinations.HOME,
-                        onClick = openHome,
+                        selected = currentRoute == Destinations.HOME && pagerState.currentPage == 0,
+                        onClick = {
+                            navigate(Destinations.HOME)
+                            scope.launch { pagerState.animateScrollToPage(0) }
+                        },
                         icon = { Icon(Icons.Filled.DirectionsRun, contentDescription = null) },
                         label = { Text("Activités") },
                     )
                     NavigationBarItem(
-                        selected = currentRoute == Destinations.PROFILE,
-                        onClick = { navigate(Destinations.PROFILE) },
+                        selected = currentRoute == Destinations.HOME && pagerState.currentPage == 1,
+                        onClick = openBodyData,
                         icon = { Icon(Icons.Filled.Person, contentDescription = null) },
                         label = { Text("Données corporelles") },
                     )
@@ -207,15 +226,25 @@ fun SuiviApp() {
                 },
             ) {
                 composable(Destinations.HOME) {
-                    HomeScreen(
-                        onOpenDetail = { metric -> navigate(Destinations.detail(metric)) },
-                        onOpenActivity = { sessionId -> navigate(Destinations.activity(sessionId)) },
-                        onOpenProfile = { navigate(Destinations.PROFILE) },
-                        onOpenSportWeek = { navigate(Destinations.SPORT_WEEK) },
-                    )
-                }
-                composable(Destinations.PROFILE) {
-                    ProfileScreen()
+                    // Pager des écrans principaux : swipe horizontal avec
+                    // prévisualisation de l'écran voisin (bords visibles).
+                    HorizontalPager(
+                        state = pagerState,
+                        contentPadding = PaddingValues(horizontal = 32.dp),
+                        pageSpacing = 12.dp,
+                        modifier = Modifier.fillMaxSize(),
+                    ) { page ->
+                        if (page == 0) {
+                            HomeScreen(
+                                onOpenDetail = { metric -> navigate(Destinations.detail(metric)) },
+                                onOpenActivity = { sessionId -> navigate(Destinations.activity(sessionId)) },
+                                onOpenProfile = openBodyData,
+                                onOpenSportWeek = { navigate(Destinations.SPORT_WEEK) },
+                            )
+                        } else {
+                            ProfileScreen()
+                        }
+                    }
                 }
                 composable(
                     route = Destinations.DETAIL,
@@ -273,6 +302,7 @@ private fun AppDrawer(
     currentRoute: String?,
     onClose: () -> Unit,
     onNavigate: (String) -> Unit,
+    onOpenBodyData: () -> Unit,
     onOpenHealthConnectSettings: () -> Unit,
 ) {
     ModalDrawerSheet {
@@ -287,7 +317,7 @@ private fun AppDrawer(
             "Sources",
             currentRoute == Destinations.SOURCES,
         ) { onNavigate(Destinations.SOURCES) }
-        DrawerEntry("Données corporelles", currentRoute == Destinations.PROFILE) { onNavigate(Destinations.PROFILE) }
+        DrawerEntry("Données corporelles", currentRoute == Destinations.HOME) { onOpenBodyData() }
 
         Text(
             "Réglages",
