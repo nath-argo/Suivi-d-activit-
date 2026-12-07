@@ -36,6 +36,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,6 +76,11 @@ fun BarChart(
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val tickColor = MaterialTheme.colorScheme.outline
     val emptyColor = MaterialTheme.colorScheme.surfaceVariant
+    val textMeasurer = rememberTextMeasurer()
+    val labelStyle = TextStyle(
+        fontSize = 8.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 
     val rawMax = buckets.maxOfOrNull { it.value } ?: 0.0
     val scaleMax = niceCeil(rawMax)
@@ -107,8 +115,9 @@ fun BarChart(
     val clickModifier = if (onBarClick != null && buckets.isNotEmpty()) {
         Modifier.pointerInput(buckets) {
             detectTapGestures { offset ->
-                val slotWidth = size.width / buckets.size
-                val index = (offset.x / slotWidth).toInt().coerceIn(0, buckets.size - 1)
+                val plotWidth = size.width - 38.dp.toPx()
+                val slotWidth = plotWidth / buckets.size
+                val index = ((offset.x - 38.dp.toPx()) / slotWidth).toInt().coerceIn(0, buckets.size - 1)
                 onBarClick(index)
             }
         }
@@ -125,24 +134,7 @@ fun BarChart(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(CHART_HEIGHT),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .width(34.dp)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.End,
-            ) {
-                listOf(1.0, 0.75, 0.5, 0.25, 0.0).forEach { fraction ->
-                    Text(
-                        axisText(scaleMax * fraction),
-                        fontSize = 8.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.End,
-                    )
-                }
-            }
             Canvas(
                 modifier = Modifier
                     .weight(1f)
@@ -150,9 +142,14 @@ fun BarChart(
                     .then(clickModifier),
             ) {
                 if (buckets.isEmpty()) return@Canvas
+                // Marge gauche réservée aux étiquettes d'échelle, dessinées
+                // dans le canevas EXACTEMENT au niveau de chaque graduation
+                // (l'alignement Column/SpaceBetween décalait labels et grille).
+                val labelInset = 38.dp.toPx()
+                val plotWidth = size.width - labelInset
                 val count = buckets.size
                 val gap = 2.dp.toPx()
-                val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(1f)
+                val barWidth = ((plotWidth - gap * (count - 1)) / count).coerceAtLeast(1f)
                 val baselineY = size.height
                 val chartHeight = size.height * 0.95f
 
@@ -160,7 +157,7 @@ fun BarChart(
                     val y = baselineY - chartHeight * fraction
                     drawLine(
                         gridColor,
-                        Offset(0f, y),
+                        Offset(labelInset, y),
                         Offset(size.width, y),
                         1.dp.toPx(),
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
@@ -168,11 +165,20 @@ fun BarChart(
                 }
                 listOf(1.0f, 0.75f, 0.5f, 0.25f, 0.0f).forEach { fraction ->
                     val y = baselineY - chartHeight * fraction
-                    drawLine(tickColor, Offset(0f, y), Offset(6.dp.toPx(), y), 1.dp.toPx())
+                    drawLine(tickColor, Offset(labelInset, y), Offset(labelInset + 6.dp.toPx(), y), 1.dp.toPx())
+                    // Étiquette d'échelle alignée au pixel près sur la graduation.
+                    val text = textMeasurer.measure(axisText(scaleMax * fraction), labelStyle)
+                    drawText(
+                        text,
+                        topLeft = Offset(
+                            labelInset - 4.dp.toPx() - text.size.width,
+                            (y - text.size.height / 2f).coerceIn(0f, size.height - text.size.height),
+                        ),
+                    )
                 }
                 if (timeAxis) {
                     (0..24 step tickStepHours).forEach { hour ->
-                        val x = size.width * (hour / 24f)
+                        val x = labelInset + plotWidth * (hour / 24f)
                         drawLine(
                             tickColor,
                             Offset(x, baselineY),
@@ -190,7 +196,7 @@ fun BarChart(
                     if (barHeight < 1f) return@forEachIndexed
                     drawRoundRect(
                         color = if (bucket.hasData) barColor else emptyColor,
-                        topLeft = Offset(x = index * (barWidth + gap), y = baselineY - barHeight),
+                        topLeft = Offset(x = labelInset + index * (barWidth + gap), y = baselineY - barHeight),
                         size = Size(barWidth, barHeight),
                         cornerRadius = CornerRadius(2.dp.toPx()),
                     )

@@ -308,7 +308,7 @@ fun DetailScreen(
                         }
                     }
                     Text(
-                        "Provenances : " + state.provenances.ifEmpty { setOf("aucune donnée") }.joinToString(", "),
+                        provenanceText(state.metric, state.provenances),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -653,6 +653,19 @@ private fun SessionLine(
 /** dataOrigin Health Connect → libellé d'application (cf. OriginLabels). */
 internal fun originLabel(packageName: String): String =
     com.nathargo.suivi.ui.common.OriginLabels.label(packageName)
+
+/** Ligne de provenance : pour les calories, le chiffre affiché est le calcul de l'app (R5). */
+private fun provenanceText(metric: StatMetric, provenances: Set<String>): String {
+    val origins = provenances.ifEmpty { setOf("aucune donnée") }.joinToString(", ")
+    return if (metric == StatMetric.CALORIES_TOTAL ||
+        metric == StatMetric.CALORIES_ACTIVE_NET ||
+        metric == StatMetric.CALORIES_ACTIVE_GROSS
+    ) {
+        "Calcul de l'application (règle R5 : BMR + MET, valeur des sources ±20 %) — données brutes : $origins"
+    } else {
+        "Provenances : $origins"
+    }
+}
 
 private fun formatTimeRange(startMillis: Long, endMillis: Long): String {
     val formatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
