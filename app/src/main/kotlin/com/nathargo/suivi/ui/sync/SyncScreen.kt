@@ -1,6 +1,7 @@
 package com.nathargo.suivi.ui.sync
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Card
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -20,11 +23,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -39,6 +45,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /**
  * Historique de synchronisation (V0.2.3) : toutes les données synchronisées
@@ -53,10 +60,28 @@ fun SyncScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val dateFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.FRANCE)
     val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val permissionLauncher = rememberLauncherForActivityResult(
         PermissionController.createRequestPermissionResultContract(),
-    ) { granted -> viewModel.onPermissionsResult(granted) }
+    ) { granted ->
+        scope.launch { snackbarHostState.showSnackbar("Autorisations mises à jour") }
+        viewModel.onPermissionsResult(granted)
+    }
 
+    // Fin de synchro : bulle « Déjà synchronisé à HH:mm » (réponse visible).
+    var wasRunning by remember { mutableStateOf(false) }
+    LaunchedEffect(state.syncState.running, state.syncState.lastSyncMillis) {
+        if (wasRunning && !state.syncState.running) {
+            val time = state.syncState.lastSyncMillis
+                ?.let { " à " + timeFormatter.format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())) }
+                ?: ""
+            snackbarHostState.showSnackbar("Déjà synchronisé$time")
+        }
+        wasRunning = state.syncState.running
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     SyncPullToRefresh(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier
@@ -109,10 +134,22 @@ fun SyncScreen(
                             color = MaterialTheme.colorScheme.error,
                         )
                         Button(onClick = {
+                            scope.launch { snackbarHostState.showSnackbar("Ouverture des autorisations Santé Connect…") }
                             permissionLauncher.launch(viewModel.healthConnectPermissions)
                         }) { Text("Connecter Santé Connect") }
                     }
-                    OutlinedButton(onClick = viewModel::syncNow) { Text("Synchroniser maintenant") }
+                    OutlinedButton(onClick = {
+                        when {
+                            !state.syncState.available ->
+                                scope.launch { snackbarHostState.showSnackbar("Santé Connect indisponible sur cet appareil") }
+                            !state.syncState.permissionsGranted ->
+                                scope.launch { snackbarHostState.showSnackbar("Autorisations manquantes : connectez Santé Connect") }
+                            else -> {
+                                viewModel.syncNow()
+                                scope.launch { snackbarHostState.showSnackbar("Synchronisation en cours…") }
+                            }
+                        }
+                    }) { Text("Synchroniser maintenant") }
                 }
             }
         }
@@ -199,6 +236,13 @@ fun SyncScreen(
             }
         }
     }
+    }
+    SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .alpha(0.95f),
+    )
     }
 }
 

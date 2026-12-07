@@ -54,14 +54,14 @@ class SyncViewModel @Inject constructor(
     /** Permissions de lecture attendues pour la contract Health Connect. */
     val healthConnectPermissions: Set<String> = healthConnectRepository.requiredPermissions
 
-    /** Retour du launcher de permissions : relance la synchro si accordées. */
+    /**
+     * Retour du launcher de permissions : relance toujours la synchro —
+     * syncNow() rafraîchit l'état (disponible/permissions) et la carte de
+     * statut affiche alors la situation réelle, jamais de silence.
+     */
     fun onPermissionsResult(granted: Set<String>) {
-        viewModelScope.launch {
-            if (healthConnectRepository.hasAllPermissions()) {
-                SuiviLog.i(TAG, "permissions accordées (${granted.size}), relance de la synchro")
-                syncNow()
-            }
-        }
+        SuiviLog.i(TAG, "retour des permissions : ${granted.size} accordée(s)")
+        syncNow()
     }
 
     fun setFilters(value: SyncFilters) {
