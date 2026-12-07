@@ -6,8 +6,8 @@ APK signés (release) de la branche `livrable-1`.
 
 Deux liens équivalents (fichier binaire identique) :
 
-- `https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V1.18-beta-build.apk`
-- `https://raw.githubusercontent.com/nath-argo/Suivi-d-activit-/apk/v0-poc/Suivi-V1.18-beta-build.apk`
+- `https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V1.19-beta-build.apk`
+- `https://raw.githubusercontent.com/nath-argo/Suivi-d-activit-/apk/v0-poc/Suivi-V1.19-beta-build.apk`
 
 ## « Problème lors de l'analyse du package »
 
@@ -28,28 +28,24 @@ Procédure qui fonctionne :
 4. Mise à jour depuis une version précédente : installer par-dessus,
    sans désinstaller (signature inchangée depuis V0).
 
-## Suivi-V1.18-beta-build.apk (versionCode 31)
+## Suivi-V1.19-beta-build.apk (versionCode 32)
 
-SHA-256 : `336b88e61b3bfcb9a99f5f57bc45cf8906bda273f1172e0a6ca204cfdddcf069`
+SHA-256 : `60cec0d3a22806804b47c8de6b7aa84eba30cf45f4e75f8a3408e55711bf8499`
 
-Contenu du cycle (cause racine des tuiles disparues identifiée et corrigée) :
+Contenu du cycle :
 
-- **Tuiles indicateurs (pas, distance, calories) de retour, cause racine
-  trouvée** : depuis V1.16, les tuiles portaient le modificateur
-  `weight(1f, fill = false)` à l'intérieur d'une colonne scrollable. En
-  Compose, un enfant pondéré d'une colonne scrollable reçoit l'espace
-  *restant* — dès que la liste d'activités du jour dépasse la hauteur de
-  l'écran (ou en paysage, fenêtre réduite, écran partagé), l'espace restant
-  vaut 0 et les tuiles sont mesurées à **0 dp : invisibles**, alors que les
-  données de la couche résultat étaient bien là (même source de données
-  qu'en V0.2.9). Les tuiles ont de nouveau une **hauteur intrinsèque** :
-  elles s'affichent toujours, quelle que soit la longueur de la liste ou la
-  taille de la fenêtre.
-- Aucun autre changement : listes par laps, graphes, navigation et synchro
-  sont inchangés par rapport à la structure validée.
+- **Fin de la « synchro en boucle »** : l'indicateur de rafraîchissement n'est
+  visible que pour un tirage vers le bas initié par l'utilisateur. Les
+  synchros automatiques (démarrage, puis toutes les 15 min) continuent
+  d'alimenter les données en silence ; les synchros redondantes à
+  l'ouverture des pages (onglet Synchro, écran d'accueil) sont supprimées.
+- **Chiffres dans les anneaux** : décimales adaptatives pour la distance
+  (2 décimales sous 10 km, 1 au-delà, 0 au-delà de 100 km) et repli
+  typographique renforcé — la valeur ne sort plus jamais du cercle.
+- Calculs inchangés (le modèle calories est expliqué dans la PR ; toute
+  modification attend ton go).
 
 ### Vérification
 
-145 tests unitaires verts · `apksigner verify` OK · `zipalign -c 4` OK ·
-signature identique aux versions précédentes (mise à jour sans désinstallation) ·
-`aapt2 dump badging` : versionCode='31' versionName='1.18-beta'
+145 tests unitaires verts · `apksigner verify` OK ·
+`aapt2 dump badging` : versionCode='32' versionName='1.19-beta'
