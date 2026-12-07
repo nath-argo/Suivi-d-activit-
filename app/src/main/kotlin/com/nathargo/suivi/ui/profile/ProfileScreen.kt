@@ -257,7 +257,7 @@ private fun BodySeriesChart(
     unitLabel: String,
     color: Color,
 ) {
-    if (series.size < 2) return
+    if (series.isEmpty()) return
     val scale = Scale.of(series.mapNotNull(valueOf), unitLabel = unitLabel) ?: return
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -295,7 +295,8 @@ private fun BodySeriesChart(
                 verticalArrangement = Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.End,
             ) {
-                (0..4).forEach { i ->
+                // Échelle du bas vers le haut : min en bas, max en haut.
+                (4 downTo 0).forEach { i ->
                     Text(
                         scale.tickText(i),
                         fontSize = 8.sp,
@@ -348,28 +349,35 @@ private fun DrawScope.drawSeries(
     scale: Scale,
     color: Color,
 ) {
-    val points = series.mapIndexedNotNull { index, entity ->
+    // Abscisse = date réelle des enregistrements (position temporelle,
+    // pas un index uniforme) ; les points sont toujours dessinés, la courbe
+    // ne relie que s'il y a au moins deux mesures.
+    val times = series.map { it.timestampMillis }
+    val tMin = times.min()
+    val tMax = times.max()
+    val points = series.mapNotNull { entity ->
         valueOf(entity)?.let { value ->
-            val x = if (series.size == 1) {
+            val x = if (tMax == tMin) {
                 size.width / 2f
             } else {
-                index * size.width / (series.size - 1)
+                (entity.timestampMillis - tMin).toFloat() / (tMax - tMin).toFloat() * size.width
             }
             val y = size.height - (scale.fractionOf(value) * size.height).toFloat()
             Offset(x, y)
         }
     }
-    if (points.size < 2) return
-    val path = Path().apply {
-        moveTo(points.first().x, points.first().y)
-        for (i in 1 until points.size) {
-            val previous = points[i - 1]
-            val current = points[i]
-            val midX = (previous.x + current.x) / 2f
-            cubicTo(midX, previous.y, midX, current.y, current.x, current.y)
+    if (points.size >= 2) {
+        val path = Path().apply {
+            moveTo(points.first().x, points.first().y)
+            for (i in 1 until points.size) {
+                val previous = points[i - 1]
+                val current = points[i]
+                val midX = (previous.x + current.x) / 2f
+                cubicTo(midX, previous.y, midX, current.y, current.x, current.y)
+            }
         }
+        drawPath(path, color = color, style = Stroke(width = 3f, cap = StrokeCap.Round))
     }
-    drawPath(path, color = color, style = Stroke(width = 3f, cap = StrokeCap.Round))
     points.forEach { point ->
         drawCircle(color = color, radius = 5f, center = point)
         drawCircle(color = Color.Black, radius = 2f, center = point, alpha = 0.25f)
