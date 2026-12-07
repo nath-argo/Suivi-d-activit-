@@ -142,6 +142,7 @@ fun HomeScreen(
                 color = MaterialTheme.colorScheme.tertiaryContainer,
                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                 onClick = { onOpenDetail("CALORIES_TOTAL") },
+                provenance = stats?.provenanceLabel ?: "Téléphone",
             )
         }
 
@@ -154,6 +155,7 @@ fun HomeScreen(
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     onClick = { onOpenDetail("STEPS") },
                     modifier = Modifier.weight(1f),
+                    provenance = state.todayResult?.provenanceLabel ?: "Téléphone",
                 )
                 ColoredMetricCard(
                     title = "Distance du jour",
@@ -162,6 +164,7 @@ fun HomeScreen(
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     onClick = { onOpenDetail("DISTANCE_KM") },
                     modifier = Modifier.weight(1f),
+                    provenance = state.todayResult?.provenanceLabel ?: "Téléphone",
                 )
             }
         }
@@ -344,6 +347,7 @@ private fun ColoredMetricCard(
     contentColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    provenance: String? = null,
 ) {
     Card(
         modifier = modifier
@@ -354,6 +358,14 @@ private fun ColoredMetricCard(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, style = MaterialTheme.typography.labelLarge)
             Text(value, style = MaterialTheme.typography.headlineMedium)
+            // CDC §0.4 : aucun chiffre affiché sans unité ni badge de provenance.
+            provenance?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = contentColor.copy(alpha = 0.7f),
+                )
+            }
         }
     }
 }

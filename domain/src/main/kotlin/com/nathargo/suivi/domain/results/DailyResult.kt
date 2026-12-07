@@ -1,5 +1,6 @@
 package com.nathargo.suivi.domain.results
 
+import com.nathargo.suivi.domain.history.StatsProvenance
 import java.time.LocalDate
 
 /**
@@ -30,11 +31,18 @@ data class DailyResult(
 ) {
     val totalKcal: Double get() = bmrKcal + netKcal
 
-    /** Badge de provenance principal pour l'affichage compact. */
+    /**
+     * Badge de provenance principal pour l'affichage compact (CDC §0.4 :
+     * libellé lisible) — les noms d'énumération persistés en base (PHONE,
+     * HEALTH_CONNECT…) sont traduits en libellés ; les dataOrigin bruts
+     * (paquets) restent tels quels, la traduction en nom d'app relevant de l'UI.
+     */
     val provenanceLabel: String
         get() = when {
             provenances.isEmpty() -> "Pas de donnée"
-            provenances.size == 1 -> provenances.first()
-            else -> provenances.sorted().joinToString(" + ")
+            else -> provenances.sorted().joinToString(" + ") { it.displayLabel() }
         }
+
+    private fun String.displayLabel(): String =
+        runCatching { StatsProvenance.valueOf(this).label }.getOrDefault(this)
 }
