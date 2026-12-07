@@ -5,6 +5,29 @@ l'installation depuis cette source ; Play Protect peut afficher
 « Problème lors de l'analyse du package » juste après l'installation :
 ce message disparaît de lui-même une fois l'analyse terminée.
 
+## Suivi-V1.17-beta-build.apk (versionCode 30)
+
+SHA-256 : `c3dd48fb1e3e77a429e2a65ee4b4f9e8d53c41f6df36f97a3cb008a2c73a88cc`
+
+Contenu du cycle (régression V1.16 corrigée) :
+
+- **Indicateurs (pas, distance, calories) restaurés sur l'accueil** : depuis
+  V1.16, l'émission de tout l'état de l'accueil était bloquée derrière la
+  lecture de la timeline Santé Connect (appel lent ou suspendu = tuiles
+  jamais mises à jour). La timeline est désormais **découplée** (valeur
+  initiale null, timeout 5 s) : les tuiles, leurs anneaux et leurs pages
+  dédiées s'affichent immédiatement, sans dépendre de la lecture HC.
+- **Blindage de la liste du jour** : en cas de cas limite de parsing des
+  laps, repli automatique sur le recap + les séances seules (journalisé),
+  la liste ne peut plus casser l'écran d'accueil.
+- La structure validée en V1.16 est conservée : « Marche quotidienne total »
+  en tête, puis laps de marche et séances ligne par ligne, du plus récent au
+  plus ancien, sans chevauchement ; pas réservés à la famille marche.
+
+### Vérification
+
+145 tests unitaires verts · `apksigner verify` OK ·
+`aapt2 dump badging` : versionCode='30' versionName='1.17-beta'
 ## Suivi-V1.16-beta-build.apk (versionCode 29)
 
 SHA-256 : `a05c117e24223f665c5aedf6fb5cadcd049748bd9808c3e0ad893e8e4b13a871`
