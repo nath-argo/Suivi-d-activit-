@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import kotlin.math.floor
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -460,7 +461,7 @@ private fun HomeIndicatorTiles(
             objective = state.objectives.dailyKcal.takeIf { it > 0.0 }
                 ?.let { "/ %.0f".format(Locale.FRANCE, it) },
             progress = state.objectives.dailyKcal.takeIf { it > 0.0 }
-                ?.let { (kcal / it).toFloat().coerceIn(0f, 1f) },
+                ?.let { (kcal / it).toFloat().coerceIn(0f, 3f) },
             accent = MaterialTheme.colorScheme.tertiary,
             container = MaterialTheme.colorScheme.tertiaryContainer,
             onContainer = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -483,7 +484,7 @@ private fun HomeIndicatorTiles(
             objective = state.objectives.dailySteps.takeIf { it > 0 }
                 ?.let { "/ %,d".format(Locale.FRANCE, it) },
             progress = state.objectives.dailySteps.takeIf { it > 0 }
-                ?.let { (steps.toFloat() / it).coerceIn(0f, 1f) },
+                ?.let { (steps.toFloat() / it).coerceIn(0f, 3f) },
             accent = MaterialTheme.colorScheme.primary,
             container = MaterialTheme.colorScheme.primaryContainer,
             onContainer = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -506,7 +507,7 @@ private fun HomeIndicatorTiles(
             objective = state.objectives.dailyDistanceKm.takeIf { it > 0.0 }
                 ?.let { "/ %.0f km".format(Locale.FRANCE, it) },
             progress = state.objectives.dailyDistanceKm.takeIf { it > 0.0 }
-                ?.let { (distanceKm / it).toFloat().coerceIn(0f, 1f) },
+                ?.let { (distanceKm / it).toFloat().coerceIn(0f, 3f) },
             accent = MaterialTheme.colorScheme.secondary,
             container = MaterialTheme.colorScheme.secondaryContainer,
             onContainer = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -603,6 +604,7 @@ private fun IndicatorTile(
                 ProgressRing(
                     progress = progress,
                     baseColor = accent,
+                    overlayColor = onContainer,
                     modifier = Modifier.size(ringSize),
                 ) {
                     Column(
@@ -656,6 +658,7 @@ private fun IndicatorTile(
 private fun ProgressRing(
     progress: Float?,
     baseColor: Color,
+    overlayColor: Color,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -667,41 +670,51 @@ private fun ProgressRing(
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.matchParentSize()) {
             val stroke = 6.dp.toPx()
-            val innerStroke = 2.dp.toPx()
-            val outerInset = stroke / 2
-            val outerSize = Size(size.minDimension - stroke, size.minDimension - stroke)
+            val inset = stroke / 2
+            val ringSize = Size(size.minDimension - stroke, size.minDimension - stroke)
             drawArc(
                 color = baseColor.copy(alpha = 0.30f),
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
-                topLeft = Offset(outerInset, outerInset),
-                size = outerSize,
+                topLeft = Offset(inset, inset),
+                size = ringSize,
                 style = Stroke(width = stroke, cap = StrokeCap.Round),
             )
             if (progress != null && progress > 0f) {
-                drawArc(
-                    color = baseColor,
-                    startAngle = -90f,
-                    sweepAngle = 360f * animated,
-                    useCenter = false,
-                    topLeft = Offset(outerInset, outerInset),
-                    size = outerSize,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round),
-                )
-            }
-            val innerInset = outerInset + stroke + 3.dp.toPx()
-            val innerSize = size.minDimension - 2 * innerInset
-            if (innerSize > 0f) {
-                drawArc(
-                    color = baseColor.copy(alpha = 0.35f),
-                    startAngle = -90f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = Offset(innerInset, innerInset),
-                    size = Size(innerSize, innerSize),
-                    style = Stroke(width = innerStroke),
-                )
+                if (animated >= 1f) {
+                    drawArc(
+                        color = baseColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = ringSize,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    )
+                    val remainder = animated - floor(animated)
+                    if (remainder > 0.01f) {
+                        drawArc(
+                            color = overlayColor.copy(alpha = 0.85f),
+                            startAngle = -90f,
+                            sweepAngle = 360f * remainder,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = ringSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round),
+                        )
+                    }
+                } else {
+                    drawArc(
+                        color = baseColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f * animated,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = ringSize,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    )
+                }
             }
         }
         content()
