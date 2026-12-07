@@ -101,6 +101,18 @@ class HealthConnectRepository @Inject constructor(
         }.getOrDefault(false)
     }
 
+    /** Permissions réellement accordées (diagnostic affiché à l'utilisateur). */
+    suspend fun grantedPermissions(): Set<String> {
+        if (!isAvailable()) return emptySet()
+        return runCatching {
+            HealthConnectClient.getOrCreate(context)
+                .permissionController
+                .getGrantedPermissions()
+        }.onFailure {
+            SuiviLog.e(TAG, "lecture des permissions accordées impossible", it)
+        }.getOrDefault(emptySet())
+    }
+
     /**
      * Agrégats journaliers [from ; to] (inclus), une seule source de référence par
      * journée (D10 simplifié : Google Fit, puis hub Santé Connect, puis services

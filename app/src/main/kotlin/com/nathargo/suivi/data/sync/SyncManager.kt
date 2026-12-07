@@ -57,24 +57,39 @@ class SyncManager @Inject constructor(
             val granted = if (available) healthConnectRepository.hasAllPermissions() else false
             stateFlow.update { it.copy(available = available, permissionsGranted = granted) }
             if (!available || !granted) {
+                // Synchro ignorée : la raison est rendue visible partout (bulle,
+                // écran synchro) au lieu d'un silence que l'utilisateur lit
+                // comme « le bouton ne fonctionne pas ».
+                val reason = if (!available) {
+                    "Santé Connect n'est pas disponible sur cet appareil."
+                } else {
+                    val grantedCount = healthConnectRepository.grantedPermissions().size
+                    val totalCount = healthConnectRepository.requiredPermissions.size
+                    "Autorisations Santé Connect incomplètes ($grantedCount/$totalCount) : synchronisation bloquée."
+                }
                 SuiviLog.i(TAG, "synchro ignorée : disponible=$available, permissions=$granted")
+                stateFlow.update { it.copy(running = false, error = reason) }
                 return
             }
             stateFlow.update { it.copy(running = true, error = null) }
-            runCatching {
-                val importedStats = statsRepository.importHealthConnectHistory(days)
-                val today = LocalDate.now()
-                val sessions = healthConnectRepository.readSessions(today.minusDays(days.toLong()), today)
-                val sessionEntities = sessions.map { activitySessionRepository.toEntity(it) }
-                val records = buildDailyRecords(importedStats) + buildSessionRecords(sessionEntities)
-                database.withTransaction {
-                    activitySessionRepository.upsertAll(sessionEntities)
-                    syncLogRepository.upsertAll(records)
+            try {
+                // Délai maximal : un appel Health Connect qui ne répond plus ne
+                // doit pas verrouiller le mutex et rendre tous les boutons
+                // muets pour le reste de la session.
+                val (sessionCount, dayCount) = kotlinx.coroutines.withTimeout(SYNC_TIMEOUT_MS) {
+                    val importedStats = statsRepository.importHealthConnectHistory(days)
+                    val today = LocalDate.now()
+                    val sessions = healthConnectRepository.readSessions(today.minusDays(days.toLong()), today)
+                    val sessionEntities = sessions.map { activitySessionRepository.toEntity(it) }
+                    val records = buildDailyRecords(importedStats) + buildSessionRecords(sessionEntities)
+                    database.withTransaction {
+                        activitySessionRepository.upsertAll(sessionEntities)
+                        syncLogRepository.upsertAll(records)
+                    }
+                    prefillProfile()
+                    statsRepository.refreshTodayFromHealthConnect()
+                    sessions.size to importedStats.size
                 }
-                prefillProfile()
-                statsRepository.refreshTodayFromHealthConnect()
-                sessions.size to importedStats.size
-            }.onSuccess { (sessionCount, dayCount) ->
                 stateFlow.update {
                     it.copy(
                         running = false,
@@ -85,7 +100,14 @@ class SyncManager @Inject constructor(
                     )
                 }
                 SuiviLog.i(TAG, "synchro terminée : $dayCount jours, $sessionCount sessions")
-            }.onFailure { error ->
+            } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+                SuiviLog.e(TAG, "synchronisation interrompue : délai de ${SYNC_TIMEOUT_MS / 1000} s dépassé", timeout)
+                stateFlow.update {
+                    it.copy(running = false, error = "Synchronisation interrompue : Santé Connect ne répond pas.")
+                }
+            } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
                 SuiviLog.e(TAG, "échec de la synchronisation Health Connect", error)
                 stateFlow.update {
                     it.copy(running = false, error = error.message ?: "Erreur de synchronisation")
@@ -162,6 +184,9 @@ class SyncManager @Inject constructor(
 
     private companion object {
         const val TAG = "SyncManager"
+
+        /** Durée maximale d'une synchro avant interruption explicite. */
+        const val SYNC_TIMEOUT_MS = 60_000L
 
         /** Les agrégats journaliers mélangent toutes les provenances : origine générique tracée. */
         const val AGGREGATE_ORIGIN = "health-connect"
