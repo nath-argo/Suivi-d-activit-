@@ -1,5 +1,7 @@
 package com.nathargo.suivi.ui.sources
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -23,6 +26,7 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.health.connect.client.PermissionController
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -177,6 +181,92 @@ fun SourcesScreen(
 
         item {
             TextButton(onClick = { viewModel.refresh() }) { Text("Rafraîchir") }
+        }
+
+        item { FusionProbeCard(viewModel) }
+    }
+}
+
+/**
+ * Test de fusion des pas (CDC D8) : écrit une sonde de pas chevauchant la
+ * fenêtre la plus fournie du jour, relit le total, retire la sonde. Le
+ * résultat décide de la stratégie d'écriture de V3 (addition vs fusion).
+ */
+@Composable
+private fun FusionProbeCard(viewModel: SourcesViewModel) {
+    val fusion by viewModel.fusionState.collectAsStateWithLifecycle()
+    val writeLauncher = rememberLauncherForActivityResult(
+        PermissionController.createRequestPermissionResultContract(),
+    ) { granted -> viewModel.onStepsWritePermissionResult(granted) }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "Test de fusion des pas (D8)",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                "Écrit 500 pas de test sur la fenêtre de pas la plus fournie du " +
+                    "jour, relit le total Santé Connect, puis supprime la sonde. " +
+                    "Révèle si les enregistrements qui se chevauchent s'additionnent " +
+                    "ou fusionnent — décide de la stratégie d'écriture de V3.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(
+                onClick = {
+                    if (viewModel.onFusionProbeClick()) {
+                        writeLauncher.launch(viewModel.stepsWritePermissions)
+                    }
+                },
+                enabled = !fusion.running,
+            ) {
+                Text(if (fusion.running) "Test en cours…" else "Lancer le test")
+            }
+            fusion.error?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            fusion.result?.let { probe ->
+                val timeFormatter = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+                val window = timeFormatter.format(
+                    java.time.Instant.ofEpochMilli(probe.windowStartMillis)
+                        .atZone(java.time.ZoneId.systemDefault()),
+                ) + " → " + timeFormatter.format(
+                    java.time.Instant.ofEpochMilli(probe.windowEndMillis)
+                        .atZone(java.time.ZoneId.systemDefault()),
+                )
+                Text(probe.interpretation, fontWeight = FontWeight.Bold)
+                Text(
+                    "Fenêtre : $window · avant : ${probe.stepsBefore} pas · " +
+                        "sonde : ${probe.probeSteps} pas · après : ${probe.stepsAfter} pas",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    if (probe.cleanupOk) {
+                        "Sonde retirée après lecture (totaux rétablis)."
+                    } else {
+                        "Attention : la sonde n'a pas pu être retirée — vérifier Santé Connect."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (probe.cleanupOk) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                )
+                Text(
+                    "À consigner dans docs/observations-sources.md (résultat réel du téléphone).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

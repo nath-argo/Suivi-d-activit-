@@ -48,6 +48,15 @@ data class SourcesUiState(
     val error: String? = null,
 )
 
+/** État du test de fusion des pas (CDC D8) lancé depuis l'écran Sources. */
+data class FusionProbeUiState(
+    val running: Boolean = false,
+    /** Vrai si la permission d'écriture des pas doit être demandée d'abord. */
+    val needsPermission: Boolean = false,
+    val result: HealthConnectRepository.StepsFusionProbe? = null,
+    val error: String? = null,
+)
+
 /**
  * Écran Sources (CDC §4.6) : visualisation des applications qui écrivent dans
  * Santé Connect, avec les totaux réels par type sur la période choisie.
@@ -60,11 +69,22 @@ class SourcesViewModel @Inject constructor(
     private val state = MutableStateFlow(SourcesUiState())
     val uiState: StateFlow<SourcesUiState> = state.asStateFlow()
 
+    private val fusion = MutableStateFlow(FusionProbeUiState())
+    val fusionState: StateFlow<FusionProbeUiState> = fusion.asStateFlow()
+
+    /** Permissions d'écriture des pas (demandées au geste, test D8). */
+    val stepsWritePermissions: Set<String> = healthConnectRepository.stepsWritePermissions
+
     /** Compteur d'ordre des refresh : annule l'application d'une réponse périmée. */
     private var refreshRequest = 0
 
     init {
         refresh()
+        viewModelScope.launch {
+            val granted = runCatching { healthConnectRepository.hasStepsWritePermission() }
+                .getOrDefault(false)
+            fusion.update { it.copy(needsPermission = !granted) }
+        }
     }
 
     fun selectFilter(value: SourceMetricFilter) {
@@ -129,6 +149,50 @@ class SourcesViewModel @Inject constructor(
                 .onFailure { failure ->
                     state.update {
                         it.copy(loading = false, available = false, error = failure.message)
+                    }
+                }
+        }
+    }
+
+    /**
+     * Clic sur « Lancer le test de fusion (D8) » : retourne true si l'écran
+     * doit d'abord demander la permission d'écriture des pas, sinon lance
+     * directement le test.
+     */
+    fun onFusionProbeClick(): Boolean {
+        if (fusion.value.needsPermission) return true
+        runFusionProbe()
+        return false
+    }
+
+    /** Résultat de la demande de permission d'écriture des pas. */
+    fun onStepsWritePermissionResult(granted: Set<String>) {
+        val ok = granted.isNotEmpty()
+        fusion.update { it.copy(needsPermission = !ok) }
+        if (ok) runFusionProbe()
+    }
+
+    private fun runFusionProbe() {
+        if (fusion.value.running) return
+        viewModelScope.launch {
+            fusion.update { it.copy(running = true, error = null, result = null) }
+            runCatching { healthConnectRepository.runStepsFusionProbe() }
+                .onSuccess { probe ->
+                    fusion.update {
+                        it.copy(
+                            running = false,
+                            result = probe,
+                            error = if (probe == null) {
+                                "Aucun enregistrement de pas aujourd'hui : marchez un peu puis relancez le test."
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
+                .onFailure { failure ->
+                    fusion.update {
+                        it.copy(running = false, error = "Test impossible : ${failure.message}")
                     }
                 }
         }

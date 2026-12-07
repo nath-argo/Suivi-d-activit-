@@ -557,6 +557,114 @@ class HealthConnectRepository @Inject constructor(
         }.sortedByDescending { it.steps + (it.distanceKm * 1000) + (it.totalKcal * 10) }
     }
 
+    /**
+     * Résultat du test de fusion des pas (CDC D8) : un enregistrement de pas
+     * de test chevauchant une fenêtre déjà occupée par le téléphone est écrit
+     * puis supprimé ; le total de la fenêtre avant/après révèle si Santé
+     * Connect additionne ou fusionne les enregistrements qui se recouvrent.
+     */
+    data class StepsFusionProbe(
+        val windowStartMillis: Long,
+        val windowEndMillis: Long,
+        val stepsBefore: Long,
+        val probeSteps: Int,
+        val stepsAfter: Long,
+        val stepsAfterCleanup: Long,
+    ) {
+        /** Interprétation : addition, fusion (déduplication) ou partiel. */
+        val interpretation: String
+            get() = when {
+                stepsAfter >= stepsBefore + probeSteps ->
+                    "ADDITION — les enregistrements qui se chevauchent s'additionnent"
+                stepsAfter <= stepsBefore ->
+                    "FUSION — le chevauchement est dédupliqué (pas d'addition)"
+                else ->
+                    "PARTIEL — somme intermédiaire (${stepsAfter - stepsBefore} pas pris en compte sur $probeSteps)"
+            }
+
+        /** Vrai si l'enregistrement de test a bien été retiré après lecture. */
+        val cleanupOk: Boolean get() = stepsAfterCleanup <= stepsBefore
+    }
+
+    /** Permission d'écriture des pas (test de fusion D8, écran Sources). */
+    val stepsWritePermissions: Set<String> =
+        setOf(HealthPermission.getWritePermission(StepsRecord::class))
+
+    /** Vrai si la permission d'écriture des pas est déjà accordée. */
+    suspend fun hasStepsWritePermission(): Boolean = runCatching {
+        HealthConnectClient.getOrCreate(context)
+            .permissionController
+            .getGrantedPermissions()
+    }.onFailure { SuiviLog.w(TAG, "lecture permissions écriture impossible : ${it.message}") }
+        .getOrDefault(emptySet())
+        .containsAll(stepsWritePermissions)
+
+    /**
+     * Test de fusion des pas (CDC D8/D10, décision d'écriture V3) : cible la
+     * fenêtre de pas la plus fournie du jour, y écrit [probeSteps] pas de test
+     * (provenance = cette app), relit le total de la fenêtre, supprime le
+     * sonde, relit encore. Retourne null si aucune donnée de pas ce jour.
+     */
+    suspend fun runStepsFusionProbe(probeSteps: Int = 500): StepsFusionProbe? {
+        val client = HealthConnectClient.getOrCreate(context)
+        val today = LocalDate.now()
+        val dayFilter = TimeRangeFilter.between(today.atStartOfDay(), today.plusDays(1).atStartOfDay())
+
+        // Fenêtre cible : l'enregistrement de pas le plus fourni du jour.
+        val target = runCatching {
+            client.readRecords(ReadRecordsRequest(StepsRecord::class, timeRangeFilter = dayFilter))
+                .records
+                .maxByOrNull { it.count }
+        }.onFailure { SuiviLog.w(TAG, "repérage fenêtre D8 impossible : ${it.message}") }
+            .getOrNull()
+            ?: return null
+
+        val windowFilter = TimeRangeFilter.between(target.startTime, target.endTime)
+
+        suspend fun windowSteps(): Long = runCatching {
+            client.readRecords(ReadRecordsRequest(StepsRecord::class, timeRangeFilter = windowFilter))
+                .records.sumOf { it.count.toLong() }
+        }.onFailure { SuiviLog.w(TAG, "lecture fenêtre D8 impossible : ${it.message}") }
+            .getOrDefault(0L)
+
+        val before = windowSteps()
+
+        val probeMetadata = Metadata.manualEntry("suivi-fusion-probe-d8-${System.currentTimeMillis()}")
+        val zoneOffset = ZoneId.systemDefault().rules.getOffset(target.startTime)
+        val probeRecord = StepsRecord(
+            startTime = target.startTime,
+            startZoneOffset = zoneOffset,
+            endTime = target.endTime,
+            endZoneOffset = zoneOffset,
+            count = probeSteps.toLong(),
+            metadata = probeMetadata,
+        )
+        val insertedIds = runCatching {
+            client.insertRecords(listOf(probeRecord)).recordIdsList
+        }
+            .onFailure { SuiviLog.w(TAG, "écriture sonde D8 impossible : ${it.message}") }
+            .getOrNull()
+            ?: return null
+
+        val after = windowSteps()
+
+        // Nettoyage : la sonde est retirée pour ne pas polluer les totaux.
+        runCatching { client.deleteRecords(StepsRecord::class, insertedIds, emptyList()) }
+            .onFailure { SuiviLog.w(TAG, "suppression sonde D8 impossible : ${it.message}") }
+        val afterCleanup = windowSteps()
+
+        val probe = StepsFusionProbe(
+            windowStartMillis = target.startTime.toEpochMilli(),
+            windowEndMillis = target.endTime.toEpochMilli(),
+            stepsBefore = before,
+            probeSteps = probeSteps,
+            stepsAfter = after,
+            stepsAfterCleanup = afterCleanup,
+        )
+        SuiviLog.i(TAG, "test fusion D8 : $probe")
+        return probe
+    }
+
     private companion object {
         const val TAG = "HealthConnect"
     }
