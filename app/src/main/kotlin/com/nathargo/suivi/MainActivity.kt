@@ -19,16 +19,21 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.DirectionsRun
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Source
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -142,6 +147,11 @@ fun SuiviApp() {
         scope.launch { pagerState.animateScrollToPage(1) }
     }
 
+    val openActivities: () -> Unit = {
+        navigate(Destinations.HOME)
+        scope.launch { pagerState.animateScrollToPage(0) }
+    }
+
     val title = when (currentRoute) {
         Destinations.HOME -> if (pagerState.currentPage == 1) "Données corporelles" else "Activités"
         Destinations.SYNC -> "Synchro"
@@ -160,8 +170,10 @@ fun SuiviApp() {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     AppDrawer(
                         currentRoute = currentRoute,
+                        pagerPage = pagerState.currentPage,
                         onClose = { scope.launch { drawerState.close() } },
                         onNavigate = navigate,
+                        onOpenActivities = openActivities,
                         onOpenBodyData = {
                             scope.launch { drawerState.close() }
                             openBodyData()
@@ -244,11 +256,10 @@ fun SuiviApp() {
                                 onOpenDetail = { metric -> navigate(Destinations.detail(metric)) },
                                 onOpenActivity = { sessionId -> navigate(Destinations.activity(sessionId)) },
                                 onOpenProfile = openBodyData,
-                                onOpenSportWeek = { navigate(Destinations.SPORT_WEEK) },
-                                onOpenObjectives = { navigate(Destinations.OBJECTIVES) },
+                                onOpenSportWeek = { navigate(Destinations.SPORT_WEEK) }
                             )
                         } else {
-                            ProfileScreen(onOpenObjectives = { navigate(Destinations.OBJECTIVES) })
+                            ProfileScreen()
                         }
                     }
                 }
@@ -281,7 +292,7 @@ fun SuiviApp() {
                     )
                 }
                 composable(Destinations.OBJECTIVES) {
-                    ObjectivesScreen()
+                    ObjectivesScreen(onClose = { navController.popBackStack() })
                 }
                 composable(Destinations.INDICATIONS) {
                     IndicationsScreen()
@@ -311,12 +322,14 @@ private fun openHealthConnectSettings(context: android.content.Context) {
     } ?: SuiviLog.w("Nav", "paramètres Health Connect inaccessibles")
 }
 
-/** Menu latéral (droite) : navigation historique + synchronisation + réglages. */
+/** Menu latéral (droite) : groupes navigation / synchronisation et données / notices. */
 @Composable
 private fun AppDrawer(
     currentRoute: String?,
+    pagerPage: Int,
     onClose: () -> Unit,
     onNavigate: (String) -> Unit,
+    onOpenActivities: () -> Unit,
     onOpenBodyData: () -> Unit,
     onOpenHealthConnectSettings: () -> Unit,
 ) {
@@ -326,55 +339,57 @@ private fun AppDrawer(
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(16.dp),
         )
-        DrawerEntry("Activités", currentRoute == Destinations.HOME) { onNavigate(Destinations.HOME) }
-        DrawerEntry("Synchro", currentRoute == Destinations.SYNC) { onNavigate(Destinations.SYNC) }
+        DrawerEntry(
+            "Activités",
+            currentRoute == Destinations.HOME && pagerPage == 0,
+            Icons.Filled.DirectionsWalk,
+        ) { onOpenActivities() }
+        DrawerEntry(
+            "Données corporelles",
+            currentRoute == Destinations.HOME && pagerPage == 1,
+            Icons.Filled.Favorite,
+        ) { onOpenBodyData() }
+        DrawerEntry(
+            "Activités sportives",
+            currentRoute == Destinations.SPORT_WEEK,
+            Icons.Filled.FitnessCenter,
+        ) { onNavigate(Destinations.SPORT_WEEK) }
+        DrawerEntry(
+            "Objectifs",
+            currentRoute == Destinations.OBJECTIVES,
+            Icons.Filled.Flag,
+        ) { onNavigate(Destinations.OBJECTIVES) }
+        DrawerEntry("Historique des déplacements", false, Icons.Filled.Map) { onClose() }
+
+        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        Text(
+            "Synchronisation et données",
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(start = 16.dp, bottom = 4.dp),
+        )
+        DrawerEntry(
+            "Synchro",
+            currentRoute == Destinations.SYNC,
+            Icons.Filled.Sync,
+        ) { onNavigate(Destinations.SYNC) }
+        DrawerEntry("Santé Connect", false, Icons.Filled.MonitorHeart) { onOpenHealthConnectSettings() }
         DrawerEntry(
             "Sources",
             currentRoute == Destinations.SOURCES,
+            Icons.Filled.Source,
         ) { onNavigate(Destinations.SOURCES) }
-        DrawerEntry("Données corporelles", currentRoute == Destinations.HOME) { onOpenBodyData() }
-        DrawerEntry("Objectifs", currentRoute == Destinations.OBJECTIVES) { onNavigate(Destinations.OBJECTIVES) }
+
+        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         DrawerEntry(
             "Indications",
             currentRoute == Destinations.INDICATIONS,
+            Icons.Filled.Info,
         ) { onNavigate(Destinations.INDICATIONS) }
-
-        Text(
-            "Réglages",
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-        )
-        NavigationDrawerItem(
-            label = { Text("Santé Connect") },
-            selected = false,
-            icon = { Icon(Icons.Filled.MonitorHeart, contentDescription = null) },
-            onClick = onOpenHealthConnectSettings,
-            modifier = Modifier.padding(horizontal = 12.dp),
-        )
-        NavigationDrawerItem(
-            label = { Text("Sports suivis (bientôt)") },
-            selected = false,
-            icon = { Icon(Icons.Filled.DirectionsRun, contentDescription = null) },
-            onClick = { onClose() },
-            modifier = Modifier.padding(horizontal = 12.dp),
-        )
-        NavigationDrawerItem(
-            label = { Text("Historique des déplacements (V1)") },
-            selected = false,
-            icon = { Icon(Icons.Filled.Map, contentDescription = null) },
-            onClick = { onClose() },
-            modifier = Modifier.padding(horizontal = 12.dp),
-        )
-        NavigationDrawerItem(
-            label = { Text("Licences") },
-            selected = false,
-            icon = { Icon(Icons.Filled.Description, contentDescription = null) },
-            onClick = {
-                onClose()
-                onNavigate(Destinations.LICENCES)
-            },
-            modifier = Modifier.padding(horizontal = 12.dp),
-        )
+        DrawerEntry(
+            "Licences",
+            currentRoute == Destinations.LICENCES,
+            Icons.Filled.Description,
+        ) { onNavigate(Destinations.LICENCES) }
 
         // Version courante et date de publication de l'APK : toute version
         // publiée depuis ce canal est une version build (jamais release/audit).
@@ -400,10 +415,16 @@ private fun publicationDate(): String = runCatching {
 }.getOrDefault(BuildConfig.BUILD_TIME)
 
 @Composable
-private fun DrawerEntry(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun DrawerEntry(
+    label: String,
+    selected: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+) {
     NavigationDrawerItem(
         label = { Text(label) },
         selected = selected,
+        icon = { Icon(icon, contentDescription = null) },
         onClick = onClick,
         modifier = Modifier.padding(horizontal = 12.dp),
     )
