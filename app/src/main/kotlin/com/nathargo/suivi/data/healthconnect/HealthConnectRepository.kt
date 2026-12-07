@@ -7,11 +7,13 @@ import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.BasalMetabolicRateRecord
 import androidx.health.connect.client.records.BloodGlucoseRecord
 import androidx.health.connect.client.records.BodyFatRecord
+import androidx.health.connect.client.records.BoneMassRecord
 import androidx.health.connect.client.records.BodyTemperatureRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.metadata.DataOrigin
+import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.records.HeightRecord
 import androidx.health.connect.client.records.HydrationRecord
 import androidx.health.connect.client.records.OxygenSaturationRecord
@@ -22,6 +24,9 @@ import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.request.AggregateRequest
+import androidx.health.connect.client.units.Mass
+import androidx.health.connect.client.units.Percentage
+import androidx.health.connect.client.units.Length
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.nathargo.suivi.domain.history.DailyStats
@@ -33,6 +38,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -338,6 +344,106 @@ class HealthConnectRepository @Inject constructor(
         }.onFailure {
             SuiviLog.w(TAG, "lecture des provenances impossible : ${it.message}")
         }.getOrDefault(emptyList())
+    }
+
+    /** Permissions d'écriture des données corporelles (saisie utilisateur, écran Données corporelles). */
+    val bodyWritePermissions: Set<String> = setOf(
+        HealthPermission.getWritePermission(WeightRecord::class),
+        HealthPermission.getWritePermission(HeightRecord::class),
+        HealthPermission.getWritePermission(BodyFatRecord::class),
+        HealthPermission.getWritePermission(BoneMassRecord::class),
+    )
+
+    /** Mesure corporelle à écrire dans Santé Connect (types officiels uniquement). */
+    data class BodyEntry(
+        val timestampMillis: Long,
+        val weightKg: Double?,
+        val heightCm: Double?,
+        val bodyFatPercent: Double?,
+        val boneMassKg: Double?,
+    )
+
+    /** Résultat d'écriture : types écrits vs types sans permission. */
+    data class BodyWriteResult(
+        val written: List<String>,
+        val skipped: List<String>,
+    )
+
+    /**
+     * Écriture des types officiels disponibles dans Santé Connect. Chaque type
+     * est écrit indépendamment : sans permission pour un type, il est signalé
+     * comme ignoré (jamais de plantage, jamais de conversion inventée).
+     */
+    suspend fun writeBodyEntry(entry: BodyEntry): BodyWriteResult {
+        val client = HealthConnectClient.getOrCreate(context)
+        val granted = runCatching { client.permissionController.getGrantedPermissions() }
+            .onFailure { SuiviLog.w(TAG, "lecture des permissions impossible : ${it.message}") }
+            .getOrDefault(emptySet())
+        val zone = ZoneId.systemDefault().rules.getOffset(Instant.ofEpochMilli(entry.timestampMillis))
+        val written = mutableListOf<String>()
+        val skipped = mutableListOf<String>()
+
+        /** clientRecordId stable par type : traçabilité et dédoublonnage possible. */
+        fun metadataFor(label: String) = Metadata.manualEntry(
+            "suivi-body-${entry.timestampMillis}-${label.lowercase(Locale.FRENCH)}",
+        )
+
+        suspend fun <T : androidx.health.connect.client.records.Record> write(
+            label: String,
+            permission: String,
+            record: () -> T,
+        ) {
+            if (!granted.contains(permission)) {
+                skipped.add(label)
+                return
+            }
+            runCatching { client.insertRecords(listOf(record())) }
+                .onSuccess { written.add(label) }
+                .onFailure { SuiviLog.w(TAG, "écriture $label impossible : ${it.message}") }
+                .onFailure { skipped.add(label) }
+        }
+
+        entry.weightKg?.let { kg ->
+            write("Poids", HealthPermission.getWritePermission(WeightRecord::class)) {
+                WeightRecord(
+                    time = Instant.ofEpochMilli(entry.timestampMillis),
+                    zoneOffset = zone,
+                    weight = Mass.kilograms(kg),
+                    metadata = metadataFor("poids"),
+                )
+            }
+        }
+        entry.heightCm?.let { cm ->
+            write("Taille", HealthPermission.getWritePermission(HeightRecord::class)) {
+                HeightRecord(
+                    time = Instant.ofEpochMilli(entry.timestampMillis),
+                    zoneOffset = zone,
+                    height = Length.meters(cm / 100.0),
+                    metadata = metadataFor("taille"),
+                )
+            }
+        }
+        entry.bodyFatPercent?.let { pct ->
+            write("Masse grasse", HealthPermission.getWritePermission(BodyFatRecord::class)) {
+                BodyFatRecord(
+                    time = Instant.ofEpochMilli(entry.timestampMillis),
+                    zoneOffset = zone,
+                    percentage = Percentage(pct),
+                    metadata = metadataFor("masse grasse"),
+                )
+            }
+        }
+        entry.boneMassKg?.let { kg ->
+            write("Masse osseuse", HealthPermission.getWritePermission(BoneMassRecord::class)) {
+                BoneMassRecord(
+                    time = Instant.ofEpochMilli(entry.timestampMillis),
+                    zoneOffset = zone,
+                    mass = Mass.kilograms(kg),
+                    metadata = metadataFor("masse osseuse"),
+                )
+            }
+        }
+        return BodyWriteResult(written = written, skipped = skipped)
     }
 
     /** Totaux écrits par chaque source (dataOrigin) — écran Sources (CDC §4.6). */

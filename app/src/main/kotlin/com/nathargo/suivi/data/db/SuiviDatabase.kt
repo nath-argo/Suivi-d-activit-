@@ -121,13 +121,57 @@ interface SyncRecordDao {
     suspend fun clear()
 }
 
+/**
+ * Mesure de composition corporelle saisie dans l'app (bouton + de l'écran
+ * Données corporelles) : horodatée, modifiable, historisée — alimente les
+ * évolutions (type Basic-Fit) et l'en-tête (dernière mesure). Les types
+ * officiels Santé Connect sont aussi écrits chez Santé Connect (poids, taille,
+ * masse grasse, masse osseuse) ; muscle % et eau % restent locaux (pas de
+ * conversion inventée vers un type officiel).
+ */
+@Entity(tableName = "body_measurements")
+data class BodyMeasurementEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val timestampMillis: Long,
+    val weightKg: Double?,
+    val heightCm: Double?,
+    val bodyFatPercent: Double?,
+    val musclePercent: Double?,
+    val boneMassKg: Double?,
+    val waterPercent: Double?,
+    /** Vrai si les types officiels ont été écrits dans Santé Connect. */
+    val writtenToHealthConnect: Boolean = false,
+)
+
+@Dao
+interface BodyMeasurementDao {
+
+    @Upsert
+    suspend fun upsert(item: BodyMeasurementEntity): Long
+
+    @Query("SELECT * FROM body_measurements ORDER BY timestampMillis DESC")
+    fun observeAll(): Flow<List<BodyMeasurementEntity>>
+
+    @Query("SELECT * FROM body_measurements WHERE id = :id")
+    suspend fun byId(id: Long): BodyMeasurementEntity?
+
+    @Query("DELETE FROM body_measurements WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
 @Database(
-    entities = [DailyStatsEntity::class, ActivitySessionEntity::class, SyncRecordEntity::class],
-    version = 2,
+    entities = [
+        DailyStatsEntity::class,
+        ActivitySessionEntity::class,
+        SyncRecordEntity::class,
+        BodyMeasurementEntity::class,
+    ],
+    version = 3,
     exportSchema = false,
 )
 abstract class SuiviDatabase : RoomDatabase() {
     abstract fun dailyStatsDao(): DailyStatsDao
     abstract fun activitySessionDao(): ActivitySessionDao
     abstract fun syncRecordDao(): SyncRecordDao
+    abstract fun bodyMeasurementDao(): BodyMeasurementDao
 }

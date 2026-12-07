@@ -2,6 +2,9 @@ package com.nathargo.suivi.ui.profile
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nathargo.suivi.data.body.BodyCompositionRepository
+import com.nathargo.suivi.data.db.BodyMeasurementEntity
+import com.nathargo.suivi.data.healthconnect.HealthConnectRepository
 import com.nathargo.suivi.data.profile.ProfileRepository
 import com.nathargo.suivi.domain.model.Profile
 import com.nathargo.suivi.domain.model.Sex
@@ -10,102 +13,316 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class ProfileFormState(
-    val weightKg: String = "",
-    val heightCm: String = "",
     val ageYears: String = "",
     val sex: Sex = Sex.MALE,
+    val saved: Boolean = false,
+    val error: String? = null,
+    /** Message du dernier pré-remplissage Santé Connect. */
+    val syncNote: String? = null,
+)
+
+/**
+ * Brouillon d'édition d'une mesure de composition corporelle (bouton +).
+ * Les valeurs sont des chaînes : l'édition reste littérale, le parsing
+ * (virgule ou point) n'a lieu qu'à l'enregistrement.
+ */
+data class EntryDraft(
+    /** null = nouvelle entrée. */
+    val id: Long? = null,
+    val timestampMillis: Long = System.currentTimeMillis(),
+    val weightKg: String = "",
+    val heightCm: String = "",
     val bodyFatPercent: String = "",
     val musclePercent: String = "",
     val boneMassKg: String = "",
     val waterPercent: String = "",
-    val saved: Boolean = false,
-    val error: String? = null,
 )
 
+/**
+ * Écran Données corporelles : la dernière mesure fait office d'en-tête,
+ * l'historique alimente les évolutions (type Basic-Fit). Chaque entrée
+ * enregistrée est stockée localement et écrite dans Santé Connect (types
+ * officiels : poids, taille, masse grasse, masse osseuse ; muscle % et eau %
+ * restent locaux, aucune conversion inventée).
+ */
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
     private val profileRepository: ProfileRepository,
+    private val bodyCompositionRepository: BodyCompositionRepository,
+    private val healthConnectRepository: HealthConnectRepository,
 ) : ViewModel() {
 
     private val form = MutableStateFlow(ProfileFormState())
 
-    val uiState: StateFlow<ProfileFormState> = combine(
-        form,
-        profileRepository.profile,
-    ) { current, saved ->
-        if (current.saved) {
-            current
-        } else if (saved != null && current.weightKg.isBlank()) {
-            current.copy(
-                weightKg = format(saved.weightKg),
-                heightCm = format(saved.heightCm),
-                ageYears = saved.ageYears.toString(),
-                sex = saved.sex,
-                bodyFatPercent = saved.bodyFatPercent?.let { format(it) } ?: "",
-                musclePercent = saved.musclePercent?.let { format(it) } ?: "",
-                boneMassKg = saved.boneMassKg?.let { format(it) } ?: "",
-                waterPercent = saved.waterPercent?.let { format(it) } ?: "",
-            )
-        } else {
-            current
-        }
-    }.stateIn(
+    val uiState: StateFlow<ProfileFormState> = form.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = ProfileFormState(),
     )
 
-    fun onWeightChange(value: String) = form.update { it.copy(weightKg = value.filterNumeric(), saved = false, error = null) }
+    /** Historique complet, de la plus récente à la plus ancienne mesure. */
+    val entries: StateFlow<List<BodyMeasurementEntity>> = bodyCompositionRepository.observeAll()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
 
-    fun onHeightChange(value: String) = form.update { it.copy(heightCm = value.filterNumeric(), saved = false, error = null) }
+    /** Brouillon en cours d'édition (null = aucun dialog ouvert). */
+    val draft = MutableStateFlow<EntryDraft?>(null)
 
-    fun onAgeChange(value: String) = form.update { it.copy(ageYears = value.filter { c -> c.isDigit() }, saved = false, error = null) }
+    /** Note du dernier enregistrement/suppression de mesure. */
+    val entryNote = MutableStateFlow<String?>(null)
+
+    /** Permissions d'écriture Santé Connect à demander au besoin. */
+    val bodyWritePermissions: Set<String> = healthConnectRepository.bodyWritePermissions
+
+    init {
+        seedFromSavedProfile()
+    }
+
+    /** Amorçage unique du formulaire (âge/sexe) depuis le profil enregistré. */
+    private fun seedFromSavedProfile() {
+        viewModelScope.launch {
+            val saved = profileRepository.profile.firstOrNull() ?: return@launch
+            form.update { current ->
+                if (current.ageYears.isNotBlank()) {
+                    current
+                } else {
+                    current.copy(
+                        ageYears = saved.ageYears.toString(),
+                        sex = saved.sex,
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Synchronisation depuis Santé Connect : ouvre un brouillon de nouvelle
+     * mesure pré-rempli avec les valeurs les plus récentes (poids, taille,
+     * masse grasse) à l'horodatage du présent. L'utilisateur valide ensuite
+     * dans le dialog ; aucun écrasement silencieux.
+     */
+    fun syncFromHealthConnect() {
+        viewModelScope.launch {
+            try {
+                val measurements = healthConnectRepository.readLatestBodyMeasurements()
+                if (measurements == null) {
+                    form.update { it.copy(syncNote = "Aucune donnée corporelle disponible dans Santé Connect.") }
+                    return@launch
+                }
+                draft.value = EntryDraft(
+                    timestampMillis = System.currentTimeMillis(),
+                    weightKg = format(measurements.weightKg),
+                    heightCm = format(measurements.heightCm),
+                    bodyFatPercent = format(measurements.bodyFatPercent),
+                )
+                form.update {
+                    it.copy(
+                        syncNote = "Santé Connect : valeurs proposées dans une nouvelle mesure à valider.",
+                        error = null,
+                    )
+                }
+            } catch (e: Exception) {
+                SuiviLog.w(TAG, "synchro données corporelles impossible : ${e.message}")
+                form.update { it.copy(syncNote = "Synchro Santé Connect impossible : ${e.message}") }
+            }
+        }
+    }
+
+    fun onAgeChange(value: String) = form.update {
+        it.copy(ageYears = value.filter { c -> c.isDigit() }, saved = false, error = null)
+    }
 
     fun onSexChange(sex: Sex) = form.update { it.copy(sex = sex, saved = false) }
 
-    fun onBodyFatChange(value: String) = form.update { it.copy(bodyFatPercent = value.filterNumeric(), saved = false, error = null) }
-
-    fun onMuscleChange(value: String) = form.update { it.copy(musclePercent = value.filterNumeric(), saved = false, error = null) }
-
-    fun onBoneMassChange(value: String) = form.update { it.copy(boneMassKg = value.filterNumeric(), saved = false, error = null) }
-
-    fun onWaterChange(value: String) = form.update { it.copy(waterPercent = value.filterNumeric(), saved = false, error = null) }
-
     fun save() {
         val current = form.value
-        val profile = runCatching {
-            Profile(
-                weightKg = current.weightKg.replace(',', '.').toDouble(),
-                heightCm = current.heightCm.replace(',', '.').toDouble(),
-                ageYears = current.ageYears.toInt(),
-                sex = current.sex,
-                bodyFatPercent = current.bodyFatPercent.takeIf { it.isNotBlank() }
-                    ?.replace(',', '.')?.toDouble(),
-                musclePercent = current.musclePercent.takeIf { it.isNotBlank() }
-                    ?.replace(',', '.')?.toDouble(),
-                boneMassKg = current.boneMassKg.takeIf { it.isNotBlank() }
-                    ?.replace(',', '.')?.toDouble(),
-                waterPercent = current.waterPercent.takeIf { it.isNotBlank() }
-                    ?.replace(',', '.')?.toDouble(),
-            )
-        }.getOrElse { error ->
-            SuiviLog.w(TAG, "profil invalide : ${error.message}")
-            form.update { it.copy(error = error.message ?: "valeurs invalides") }
-            return
-        }
         viewModelScope.launch {
             try {
-                profileRepository.save(profile)
+                val existing = profileRepository.profile.firstOrNull()
+                if (existing == null) {
+                    form.update {
+                        it.copy(
+                            error = "Ajoutez d'abord une mesure (bouton +) : poids et taille viennent de la dernière entrée.",
+                        )
+                    }
+                    return@launch
+                }
+                val age = current.ageYears.toIntOrNull()
+                if (age == null || age <= 0) {
+                    form.update { it.copy(error = "Âge invalide.") }
+                    return@launch
+                }
+                profileRepository.save(existing.copy(ageYears = age, sex = current.sex))
                 form.update { it.copy(saved = true, error = null) }
             } catch (e: Exception) {
                 SuiviLog.e(TAG, "échec d'enregistrement du profil", e)
                 form.update { it.copy(error = "échec d'enregistrement : ${e.message}") }
+            }
+        }
+    }
+
+    fun openDraft(id: Long?) {
+        viewModelScope.launch {
+            entryNote.value = null
+            val entity = id?.let { runCatching { bodyCompositionRepository.byId(it) }.getOrNull() }
+            draft.value = if (entity != null) {
+                EntryDraft(
+                    id = entity.id,
+                    timestampMillis = entity.timestampMillis,
+                    weightKg = format(entity.weightKg),
+                    heightCm = format(entity.heightCm),
+                    bodyFatPercent = format(entity.bodyFatPercent),
+                    musclePercent = format(entity.musclePercent),
+                    boneMassKg = format(entity.boneMassKg),
+                    waterPercent = format(entity.waterPercent),
+                )
+            } else {
+                EntryDraft(timestampMillis = System.currentTimeMillis())
+            }
+        }
+    }
+
+    fun onDraftChange(transform: (EntryDraft) -> EntryDraft) {
+        draft.value = draft.value?.let(transform)
+    }
+
+    fun dismissDraft() {
+        draft.value = null
+    }
+
+    /**
+     * Enregistrement d'une mesure : stockage local, écriture Santé Connect des
+     * types officiels, puis mise à jour du profil (le BMR utilise le poids et
+     * la masse grasse de la dernière mesure).
+     */
+    fun saveEntry(draft: EntryDraft) {
+        val timestamp = draft.timestampMillis
+        val weight = parse(draft.weightKg)
+        val height = parse(draft.heightCm)
+        val bodyFat = parse(draft.bodyFatPercent)
+        val muscle = parse(draft.musclePercent)
+        val bone = parse(draft.boneMassKg)
+        val water = parse(draft.waterPercent)
+        if (weight == null && height == null && bodyFat == null && muscle == null && bone == null && water == null) {
+            entryNote.value = "Aucune valeur saisie."
+            return
+        }
+        if (bodyFat != null && (bodyFat < 0.0 || bodyFat > 100.0)) {
+            entryNote.value = "Masse grasse : pourcentage entre 0 et 100."
+            return
+        }
+        if ((weight != null && weight <= 0.0) || (height != null && height <= 0.0)) {
+            entryNote.value = "Poids et taille doivent être positifs."
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val entity = BodyMeasurementEntity(
+                    id = draft.id ?: 0,
+                    timestampMillis = timestamp,
+                    weightKg = weight,
+                    heightCm = height,
+                    bodyFatPercent = bodyFat,
+                    musclePercent = muscle,
+                    boneMassKg = bone,
+                    waterPercent = water,
+                )
+                val savedId = bodyCompositionRepository.save(entity)
+
+                val writeResult = healthConnectRepository.writeBodyEntry(
+                    HealthConnectRepository.BodyEntry(
+                        timestampMillis = timestamp,
+                        weightKg = weight,
+                        heightCm = height,
+                        bodyFatPercent = bodyFat,
+                        boneMassKg = bone,
+                    ),
+                )
+                var finalId = savedId
+                if (writeResult.written.isNotEmpty()) {
+                    finalId = bodyCompositionRepository.save(
+                        entity.copy(id = savedId, writtenToHealthConnect = true),
+                    )
+                }
+
+                updateProfileFromEntry(entity)
+
+                entryNote.value = buildString {
+                    append(if (draft.id == null) "Mesure ajoutée." else "Mesure modifiée.")
+                    if (writeResult.written.isNotEmpty()) {
+                        append(" Écrite dans Santé Connect : ${writeResult.written.joinToString()}.")
+                    }
+                    if (writeResult.skipped.isNotEmpty()) {
+                        append(" Ignorés (permission manquante) : ${writeResult.skipped.joinToString()}.")
+                    }
+                }
+                this@ProfileViewModel.draft.value = null
+                SuiviLog.i(
+                    TAG,
+                    "mesure id=$finalId enregistrée (types écrits=${writeResult.written.size}, ignorés=${writeResult.skipped.size})",
+                )
+            } catch (e: Exception) {
+                SuiviLog.e(TAG, "échec d'enregistrement de la mesure", e)
+                entryNote.value = "échec d'enregistrement : ${e.message}"
+            }
+        }
+    }
+
+    /** Le profil (poids, taille, MG) suit la dernière mesure : BMR cohérent. */
+    private suspend fun updateProfileFromEntry(entity: BodyMeasurementEntity) {
+        try {
+            val existing = profileRepository.profile.firstOrNull()
+            val age = form.value.ageYears.toIntOrNull()
+            if (existing == null) {
+                if (entity.weightKg != null && entity.heightCm != null && age != null && age > 0) {
+                    profileRepository.save(
+                        Profile(
+                            weightKg = entity.weightKg ?: return,
+                            heightCm = entity.heightCm ?: return,
+                            ageYears = age,
+                            sex = form.value.sex,
+                            bodyFatPercent = entity.bodyFatPercent,
+                            musclePercent = entity.musclePercent,
+                            boneMassKg = entity.boneMassKg,
+                            waterPercent = entity.waterPercent,
+                        ),
+                    )
+                }
+                return
+            }
+            profileRepository.save(
+                existing.copy(
+                    weightKg = entity.weightKg ?: existing.weightKg,
+                    heightCm = entity.heightCm ?: existing.heightCm,
+                    bodyFatPercent = entity.bodyFatPercent ?: existing.bodyFatPercent,
+                    musclePercent = entity.musclePercent ?: existing.musclePercent,
+                    boneMassKg = entity.boneMassKg ?: existing.boneMassKg,
+                    waterPercent = entity.waterPercent ?: existing.waterPercent,
+                ),
+            )
+        } catch (e: Exception) {
+            SuiviLog.w(TAG, "profil non mis à jour depuis la mesure : ${e.message}")
+        }
+    }
+
+    /** Suppression locale : la copie déjà écrite dans Santé Connect reste. */
+    fun deleteEntry(id: Long) {
+        viewModelScope.launch {
+            try {
+                bodyCompositionRepository.delete(id)
+                entryNote.value = "Mesure supprimée localement (copie Santé Connect conservée)."
+            } catch (e: Exception) {
+                SuiviLog.e(TAG, "échec de suppression de la mesure", e)
+                entryNote.value = "échec de suppression : ${e.message}"
             }
         }
     }
@@ -116,11 +333,14 @@ class ProfileViewModel @Inject constructor(
         value = transform(value)
     }
 
-    private fun String.filterNumeric(): String =
-        filter { it.isDigit() || it == '.' || it == ',' }
+    private fun parse(value: String): Double? =
+        value.replace(',', '.').trim().toDoubleOrNull()
 
-    private fun format(value: Double): String =
-        if (value == value.toLong().toDouble()) value.toLong().toString() else value.toString()
+    private fun format(value: Double?): String = when {
+        value == null -> ""
+        value == value.toLong().toDouble() -> value.toLong().toString()
+        else -> value.toString()
+    }
 
     private companion object {
         const val TAG = "ProfileVM"
