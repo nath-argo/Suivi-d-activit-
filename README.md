@@ -6,8 +6,8 @@ APK signés (release) de la branche `livrable-1`.
 
 Deux liens équivalents (fichier binaire identique) :
 
-- `https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V1.19-beta-build.apk`
-- `https://raw.githubusercontent.com/nath-argo/Suivi-d-activit-/apk/v0-poc/Suivi-V1.19-beta-build.apk`
+- `https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V1.20-beta-build.apk`
+- `https://raw.githubusercontent.com/nath-argo/Suivi-d-activit-/apk/v0-poc/Suivi-V1.20-beta-build.apk`
 
 ## « Problème lors de l'analyse du package »
 
@@ -28,24 +28,33 @@ Procédure qui fonctionne :
 4. Mise à jour depuis une version précédente : installer par-dessus,
    sans désinstaller (signature inchangée depuis V0).
 
-## Suivi-V1.19-beta-build.apk (versionCode 32)
+ (versionCode 33)
 
-SHA-256 : `60cec0d3a22806804b47c8de6b7aa84eba30cf45f4e75f8a3408e55711bf8499`
+SHA-256 : `ae8713cf0d59e18ac3a60dfa4b66f250e080af2fb62c1128f7c6a918d40accdc`
 
 Contenu du cycle :
 
-- **Fin de la « synchro en boucle »** : l'indicateur de rafraîchissement n'est
-  visible que pour un tirage vers le bas initié par l'utilisateur. Les
-  synchros automatiques (démarrage, puis toutes les 15 min) continuent
-  d'alimenter les données en silence ; les synchros redondantes à
-  l'ouverture des pages (onglet Synchro, écran d'accueil) sont supprimées.
-- **Chiffres dans les anneaux** : décimales adaptatives pour la distance
-  (2 décimales sous 10 km, 1 au-delà, 0 au-delà de 100 km) et repli
-  typographique renforcé — la valeur ne sort plus jamais du cercle.
-- Calculs inchangés (le modèle calories est expliqué dans la PR ; toute
-  modification attend ton go).
+- **Édition des lignes d'activité** : chaque ligne (accueil, onglets Pas /
+
+  Distance / Énergie) propose « Corriger » — heure de début, heure de fin,
+
+  distance (format « 24,5 », vide = inchangée). L'app recalcule les kcal
+
+  avec la formule ; correction persistée et réversible.
+
+- **Formule de marche révisée (en attente de validation)** : net plafonné à
+
+  1,0 kcal/km/kg × distance × poids (ex. 480 m / 30 min : 76 → 40,5 kcal).
+
+- **Brut et net affichés** sur les lignes quand ils diffèrent ; les séances
+
+  sans calorie active (ex. Google Fit « 196 total / 0 actif ») affichent un
+
+  net déduit = brut − BMR × durée.
+
+- Synchro et affichages V1.19 inchangés.
 
 ### Vérification
 
-145 tests unitaires verts · `apksigner verify` OK ·
-`aapt2 dump badging` : versionCode='32' versionName='1.19-beta'
+148 tests unitaires verts · `apksigner verify` OK ·
+`aapt2 dump badging` : versionCode='33' versionName='1.20-beta'
