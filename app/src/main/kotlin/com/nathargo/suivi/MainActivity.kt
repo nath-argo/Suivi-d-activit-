@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -17,6 +18,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
@@ -58,6 +60,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.nathargo.suivi.ui.indications.IndicationsScreen
+import com.nathargo.suivi.ui.licences.LicencesScreen
+import com.nathargo.suivi.ui.objectives.ObjectivesScreen
 import com.nathargo.suivi.log.SuiviLog
 import com.nathargo.suivi.ui.activity.ActivityDetailScreen
 import com.nathargo.suivi.ui.chrome.ChromeViewModel
@@ -92,6 +97,9 @@ private object Destinations {
     const val SYNC = "synchro"
     const val SOURCES = "sources"
     const val SPORT_WEEK = "sport-semaine"
+    const val OBJECTIVES = "objectifs"
+    const val INDICATIONS = "indications"
+    const val LICENCES = "licences"
 
     fun detail(metric: String) = "detail/$metric"
     fun activity(sessionId: String) = "activity/$sessionId"
@@ -237,9 +245,10 @@ fun SuiviApp() {
                                 onOpenActivity = { sessionId -> navigate(Destinations.activity(sessionId)) },
                                 onOpenProfile = openBodyData,
                                 onOpenSportWeek = { navigate(Destinations.SPORT_WEEK) },
+                                onOpenObjectives = { navigate(Destinations.OBJECTIVES) },
                             )
                         } else {
-                            ProfileScreen()
+                            ProfileScreen(onOpenObjectives = { navigate(Destinations.OBJECTIVES) })
                         }
                     }
                 }
@@ -270,6 +279,15 @@ fun SuiviApp() {
                     SportWeekScreen(
                         onOpenActivity = { sessionId -> navigate(Destinations.activity(sessionId)) },
                     )
+                }
+                composable(Destinations.OBJECTIVES) {
+                    ObjectivesScreen()
+                }
+                composable(Destinations.INDICATIONS) {
+                    IndicationsScreen()
+                }
+                composable(Destinations.LICENCES) {
+                    LicencesScreen()
                 }
             }
         }
@@ -315,6 +333,11 @@ private fun AppDrawer(
             currentRoute == Destinations.SOURCES,
         ) { onNavigate(Destinations.SOURCES) }
         DrawerEntry("Données corporelles", currentRoute == Destinations.HOME) { onOpenBodyData() }
+        DrawerEntry("Objectifs", currentRoute == Destinations.OBJECTIVES) { onNavigate(Destinations.OBJECTIVES) }
+        DrawerEntry(
+            "Indications",
+            currentRoute == Destinations.INDICATIONS,
+        ) { onNavigate(Destinations.INDICATIONS) }
 
         Text(
             "Réglages",
@@ -342,8 +365,39 @@ private fun AppDrawer(
             onClick = { onClose() },
             modifier = Modifier.padding(horizontal = 12.dp),
         )
+        NavigationDrawerItem(
+            label = { Text("Licences") },
+            selected = false,
+            icon = { Icon(Icons.Filled.Description, contentDescription = null) },
+            onClick = {
+                onClose()
+                onNavigate(Destinations.LICENCES)
+            },
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+
+        // Version courante et date de publication de l'APK : toute version
+        // publiée depuis ce canal est une version build (jamais release/audit).
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(
+                "Version V${BuildConfig.VERSION_NAME} (build)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "Publiée le " + publicationDate(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
+
+/** Date de publication de l'APK (horodatée à la compilation), format français. */
+private fun publicationDate(): String = runCatching {
+    java.time.OffsetDateTime.parse(BuildConfig.BUILD_TIME)
+        .format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.FRANCE))
+}.getOrDefault(BuildConfig.BUILD_TIME)
 
 @Composable
 private fun DrawerEntry(label: String, selected: Boolean, onClick: () -> Unit) {
