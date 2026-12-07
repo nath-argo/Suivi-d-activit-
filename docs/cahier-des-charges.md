@@ -284,3 +284,43 @@ Le détail opératoire et le statut sont dans docs/plan-livrables.md.
 - Compte utilisateur, cloud, synchronisation hors Health Connect.
 - Rappels, coaching, réseaux sociaux.
 - Toute prédiction ou recommandation « IA ».
+
+---
+
+## 11. Notes pour la prochaine version (recueil utilisateur, à traiter en V1.19+)
+
+### Correctifs UI / libellés
+
+- **Mini-activités de marche non labellisées** : dans les onglets Calories et
+  Distance, certaines petites périodes de marche apparaissent sans le
+  libellé « Marche » — l'horaire début-fin apparaît en premier et le type
+  n'est pas identifiable. À corriger : libellé du type visible en tête de
+  ligne pour toutes les lignes d'activité (laps comme séances).
+- **Distance totale qui déborde du cadre** : sur la page Distance, le total
+  journalier dépasse de son encadré. À corriger (contrainte de largeur /
+  auto-ajustement du texte).
+
+### Nouvelle page « Sport »
+
+- 3e page dans la navigation, **entre Activité et Données corporelle**.
+- En haut : cases indicateurs de la **semaine** (lundi → dimanche) :
+  - nombre de **séances de musculation** ;
+  - **distance parcourue en course à pieds** ;
+  - **calories consommées sur la semaine / objectif hebdo** (objectif
+    journalier × 7).
+- En dessous : **liste simple des activités sportives** (hors marche
+  quotidienne), du plus récent au plus ancien.
+
+### Rappel des reports antérieurs (déjà consignés)
+
+- Test de fusion des pas (D8) : en attente du retour appareil →
+  docs/observations-sources.md.
+- Structure du recalcul des calories (net/brut, adopté vs recalculé) :
+  à rediscuter et figer ensemble avant modification (R5/D5).
+- Objectifs par type de sport (total séances + sous-objectifs par sport,
+  semaine ou mois), éventuellement planning : V2/V3.
+- Fitbit Air : tuile BPM + onglet Santé (BPM et constantes) : après
+  réception du bracelet.
+- Sauvegarde physique et en ligne automatique : V2.
+- Carte des déplacements du jour (osmdroid, tracés ExerciseRoute) : V3
+  (livrable 10).
