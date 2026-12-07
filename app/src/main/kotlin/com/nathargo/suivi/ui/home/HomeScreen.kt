@@ -158,7 +158,7 @@ fun HomeScreen(
         item {
             val stats = state.todayResult
             ColoredMetricCard(
-                title = "Calories du jour",
+                title = "Énergie dépensée",
                 value = "%.0f kcal".format(Locale.FRANCE, stats?.totalKcal ?: 0.0),
                 color = MaterialTheme.colorScheme.tertiaryContainer,
                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -169,7 +169,7 @@ fun HomeScreen(
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ColoredMetricCard(
-                    title = "Pas du jour",
+                    title = "Nombre de pas",
                     value = "%,d pas".format(Locale.FRANCE, state.todayResult?.steps ?: 0),
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -177,7 +177,7 @@ fun HomeScreen(
                     modifier = Modifier.weight(1f),
                 )
                 ColoredMetricCard(
-                    title = "Distance du jour",
+                    title = "Distance parcourue",
                     value = "%.2f km".format(Locale.FRANCE, state.todayResult?.distanceKm ?: 0.0),
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
