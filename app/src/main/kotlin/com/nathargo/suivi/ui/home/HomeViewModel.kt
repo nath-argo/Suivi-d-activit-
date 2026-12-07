@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nathargo.suivi.data.db.ActivitySessionEntity
 import com.nathargo.suivi.data.healthconnect.HealthConnectRepository
+import com.nathargo.suivi.data.objectives.ObjectivesRepository
 import com.nathargo.suivi.data.profile.ProfileRepository
 import com.nathargo.suivi.data.results.DailyResultsRepository
 import com.nathargo.suivi.data.steps.DailyStepsRepository
@@ -54,6 +55,16 @@ data class HomeUiState(
     val sportDayLabels: List<String> = emptyList(),
     /** Activités de la journée (marche quotidienne incluse), sous les tuiles. */
     val todayActivities: List<TodayActivityRow> = emptyList(),
+    /** Objectifs définis par l'utilisateur (rappel affiché dans les tuiles). */
+    val objectives: ObjectivesState = ObjectivesState(),
+)
+
+/** Objectifs utilisés par les tuiles (0 = non défini, aucun rappel affiché). */
+data class ObjectivesState(
+    val dailySteps: Int = 0,
+    val dailyDistanceKm: Double = 0.0,
+    val dailyKcal: Double = 0.0,
+    val weeklySportDays: Int = 0,
 )
 
 /**
@@ -62,6 +73,8 @@ data class HomeUiState(
  */
 data class TodayActivityRow(
     val label: String,
+    /** Nom du type d'activité (icône stable par sport). */
+    val typeName: String,
     /** Id de session Health Connect pour ouvrir la fiche d'activité (null = marche). */
     /** « 07:32 → 08:15 » pour une session, « Journée » pour la marche quotidienne. */
     val sessionId: String?,
@@ -81,6 +94,8 @@ data class TodayActivityRow(
 data class SportWeekRow(
     val sessionId: String,
     val label: String,
+    /** Nom du type d'activité (icône stable par sport). */
+    val typeName: String,
     val dayLabel: String,
     val timeText: String,
     val distanceKm: Double,
@@ -95,6 +110,7 @@ class HomeViewModel @Inject constructor(
     dailyStepsRepository: DailyStepsRepository,
     private val activitySessionRepository: ActivitySessionRepository,
     private val healthConnectRepository: HealthConnectRepository,
+    private val objectivesRepository: ObjectivesRepository,
     private val syncManager: SyncManager,
 ) : ViewModel() {
 
@@ -142,7 +158,7 @@ class HomeViewModel @Inject constructor(
         dailyResultsRepository.observeDay(day)
     }
 
-    val uiState: StateFlow<HomeUiState> = combine(
+    private val baseState: StateFlow<HomeUiState> = combine(
         todayResults,
         profileRepository.profile,
         dailyStepsRepository.observe(),
@@ -170,6 +186,24 @@ class HomeViewModel @Inject constructor(
                 .distinct()
                 .sorted()
                 .map(dayFormatter::format),
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = HomeUiState(),
+    )
+
+    val uiState: StateFlow<HomeUiState> = combine(baseState, objectivesRepository.objectives) {
+        base,
+        objectives,
+        ->
+        base.copy(
+            objectives = ObjectivesState(
+                dailySteps = objectives.dailySteps,
+                dailyDistanceKm = objectives.dailyDistanceKm,
+                dailyKcal = objectives.dailyKcal,
+                weeklySportDays = objectives.weeklySportDays,
+            ),
         )
     }.stateIn(
         scope = viewModelScope,
@@ -211,6 +245,7 @@ class HomeViewModel @Inject constructor(
                     steps = session.steps.takeIf { it > 0 },
                     isSport = type.isSport,
                     estimated = false,
+                    typeName = type.name,
                 )
             }
 
@@ -225,16 +260,21 @@ class HomeViewModel @Inject constructor(
         // sessions sportives (jamais comptées deux fois, règle C2/D4).
         val walkingKcal = (result.netKcal - result.sportKcal).coerceAtLeast(0.0)
 
-        return sessionRows + TodayActivityRow(
-            label = "Marche (journée, hors séances)",
-            sessionId = null,
-            timeText = "Journée",
-            distanceKm = walkingDistanceKm,
-            kcal = walkingKcal,
-            steps = result.walkingSteps,
-            isSport = false,
-            estimated = true,
-        )
+        // La marche du quotidien est récapitulée en tête de liste, avant
+        // les séances importées.
+        return listOf(
+            TodayActivityRow(
+                label = "Marche (journée, hors séances)",
+                typeName = "WALKING",
+                sessionId = null,
+                timeText = "Journée",
+                distanceKm = walkingDistanceKm,
+                kcal = walkingKcal,
+                steps = result.walkingSteps,
+                isSport = false,
+                estimated = true,
+            ),
+        ) + sessionRows
     }
 
     init {

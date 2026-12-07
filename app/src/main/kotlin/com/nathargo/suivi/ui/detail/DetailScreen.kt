@@ -580,6 +580,15 @@ private fun DaySourcesCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    if (state.metric == StatMetric.DISTANCE_KM) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        Text(
+                            "Distance mesurée quand la source la fournit, sinon estimée " +
+                                "(foulée 0,413 × taille) pour la marche du quotidien.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                     Text(
                         "Total du jour : " + formatValue(state.total, state.metric) + " " + state.metric.unitLabel,

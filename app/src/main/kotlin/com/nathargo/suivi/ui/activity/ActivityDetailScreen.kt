@@ -8,16 +8,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Card
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nathargo.suivi.domain.activity.Terrain
+import com.nathargo.suivi.ui.common.IndicatorIcons
 import com.nathargo.suivi.ui.detail.originLabel
 import java.time.Instant
 import java.time.ZoneId
@@ -44,16 +48,23 @@ fun ActivityDetailScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Column {
-                Text(
-                    state.title.ifBlank { state.type.label },
-                    style = MaterialTheme.typography.headlineSmall,
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    IndicatorIcons.activityTypeIcon(state.type),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
                 )
-                Text(
-                    state.type.label + " · " + originLabel(state.origin),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Column {
+                    Text(
+                        state.title.ifBlank { state.type.label },
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                    Text(
+                        state.type.label + " · " + originLabel(state.origin),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
 

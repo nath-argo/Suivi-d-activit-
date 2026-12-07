@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Card
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +27,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.nathargo.suivi.data.sync.ActivitySessionRepository
+import com.nathargo.suivi.domain.activity.ActivityType
+import com.nathargo.suivi.ui.common.IndicatorIcons
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.DayOfWeek
 import java.time.Duration
@@ -86,6 +90,7 @@ class SportWeekViewModel @Inject constructor(
                     SportWeekRow(
                         sessionId = session.id,
                         label = session.title.takeIf { it.isNotBlank() } ?: type.label,
+                        typeName = type.name,
                         dayLabel = dayFormatter.format(start),
                         timeText = "%s → %s".format(
                             Locale.FRANCE,
@@ -130,10 +135,14 @@ fun SportWeekScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        "${state.days} jour(s) / 7",
-                        style = MaterialTheme.typography.headlineMedium,
-                    )
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("${state.days}", style = MaterialTheme.typography.headlineMedium)
+                        Text(
+                            "/ 7 par semaine",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                    }
                     Text(
                         "hors marche et randonnée",
                         style = MaterialTheme.typography.bodySmall,
@@ -167,11 +176,23 @@ fun SportWeekScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        activity.label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f, fill = false),
+                    ) {
+                        Icon(
+                            IndicatorIcons.activityTypeIcon(activity.type()),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            activity.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                     Text(
                         activity.dayLabel,
                         style = MaterialTheme.typography.bodySmall,
@@ -193,3 +214,7 @@ fun SportWeekScreen(
         }
     }
 }
+
+/** Type d'activité d'une séance (repli sûr si le nom n'est plus connu). */
+private fun SportWeekRow.type(): ActivityType =
+    runCatching { ActivityType.valueOf(typeName) }.getOrDefault(ActivityType.OTHER)

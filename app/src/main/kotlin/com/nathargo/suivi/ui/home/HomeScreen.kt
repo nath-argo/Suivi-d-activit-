@@ -10,21 +10,26 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,7 +48,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nathargo.suivi.data.steps.StepSensorState
+import com.nathargo.suivi.domain.activity.ActivityType
 import com.nathargo.suivi.log.SuiviLog
+import com.nathargo.suivi.ui.common.DistanceIcon
+import com.nathargo.suivi.ui.common.IndicatorIcons
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -55,6 +64,7 @@ fun HomeScreen(
     onOpenActivity: (String) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenSportWeek: () -> Unit,
+    onOpenObjectives: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -100,62 +110,64 @@ fun HomeScreen(
         state = pullState,
         modifier = Modifier.fillMaxSize(),
     ) {
-    LazyColumn(
+    Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            Text(
-                DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE)
-                    .format(LocalDate.now())
-                    .replaceFirstChar { it.uppercase(Locale.FRANCE) },
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Text(
+            DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE)
+                .format(LocalDate.now())
+                .replaceFirstChar { it.uppercase(Locale.FRANCE) },
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        val activityRecognitionGranted = when (state.sensorState) {
+            is StepSensorState.Reading -> true
+            is StepSensorState.PermissionDenied -> false
+            is StepSensorState.Unavailable -> true
+        }
+        if (!activityRecognitionGranted && !permissionsRequested) {
+            BannerCard(
+                text = "Les pas nécessitent la permission « Activité physique ». " +
+                    "Sans elle, l'app ne compte pas vos pas. Vous pouvez l'accorder maintenant.",
+                actionLabel = "Accorder",
+                onAction = {
+                    val list = buildList {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            add(Manifest.permission.ACTIVITY_RECOGNITION)
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            add(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                    if (list.isNotEmpty()) permissionLauncher.launch(list.toTypedArray())
+                },
+                onDismiss = { permissionsRequested = true },
             )
         }
 
-        item {
-            val activityRecognitionGranted = when (state.sensorState) {
-                is StepSensorState.Reading -> true
-                is StepSensorState.PermissionDenied -> false
-                is StepSensorState.Unavailable -> true
-            }
-            if (!activityRecognitionGranted && !permissionsRequested) {
-                BannerCard(
-                    text = "Les pas nécessitent la permission « Activité physique ». " +
-                        "Sans elle, l'app ne compte pas vos pas. Vous pouvez l'accorder maintenant.",
-                    actionLabel = "Accorder",
-                    onAction = {
-                        val list = buildList {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                add(Manifest.permission.ACTIVITY_RECOGNITION)
-                            }
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                add(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                        }
-                        if (list.isNotEmpty()) permissionLauncher.launch(list.toTypedArray())
-                    },
-                    onDismiss = { permissionsRequested = true },
-                )
-            }
+        if (state.profile == null) {
+            BannerCard(
+                text = "Aucun profil renseigné : calories indisponibles (BMR, brut, net). " +
+                    "Ajoutez poids, taille, âge et sexe dans l'onglet Données corporelles.",
+                actionLabel = "Ouvrir le profil",
+                onAction = onOpenProfile,
+                onDismiss = null,
+            )
         }
 
-        item {
-            if (state.profile == null) {
-                BannerCard(
-                    text = "Aucun profil renseigné : calories indisponibles (BMR, brut, net). " +
-                        "Ajoutez poids, taille, âge et sexe dans l'onglet Données corporelles.",
-                    actionLabel = "Ouvrir le profil",
-                    onAction = onOpenProfile,
-                    onDismiss = null,
-                )
-            }
-        }
-
-        item {
+        // Tuiles : chaque indicateur remplit l'espace disponible (poids
+        // élastiques, sans trou sous les blocs) et rappelle l'objectif défini.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             val stats = state.todayResult
             ColoredMetricCard(
                 title = "Énergie dépensée",
@@ -163,18 +175,33 @@ fun HomeScreen(
                 color = MaterialTheme.colorScheme.tertiaryContainer,
                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                 onClick = { onOpenDetail("CALORIES_TOTAL") },
+                icon = {
+                    Icon(IndicatorIcons.calories, contentDescription = null, modifier = Modifier.size(20.dp))
+                },
+                objective = state.objectives.dailyKcal.takeIf { it > 0.0 }
+                    ?.let { "Objectif : %.0f kcal".format(Locale.FRANCE, it) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
             )
-        }
-
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 ColoredMetricCard(
                     title = "Nombre de pas",
-                    value = "%,d pas".format(Locale.FRANCE, state.todayResult?.steps ?: 0),
+                    value = "%,d".format(Locale.FRANCE, state.todayResult?.steps ?: 0),
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     onClick = { onOpenDetail("STEPS") },
-                    modifier = Modifier.weight(1f),
+                    icon = {
+                        Icon(IndicatorIcons.steps, contentDescription = null, modifier = Modifier.size(20.dp))
+                    },
+                    objective = state.objectives.dailySteps.takeIf { it > 0 }
+                        ?.let { "Objectif : %,d pas".format(Locale.FRANCE, it) },
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 ColoredMetricCard(
                     title = "Distance parcourue",
@@ -182,63 +209,53 @@ fun HomeScreen(
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     onClick = { onOpenDetail("DISTANCE_KM") },
-                    modifier = Modifier.weight(1f),
+                    icon = { DistanceIcon(modifier = Modifier.size(20.dp)) },
+                    objective = state.objectives.dailyDistanceKm.takeIf { it > 0.0 }
+                        ?.let { "Objectif : %.0f km".format(Locale.FRANCE, it) },
+                    modifier = Modifier.weight(1f, fill = false),
                 )
             }
         }
 
-        item {
-            SportDaysCard(
-                sportDays = state.sportDays,
-                dayLabels = state.sportDayLabels,
-                onClick = onOpenSportWeek,
+        SportDaysCard(
+            sportDays = state.sportDays,
+            dayLabels = state.sportDayLabels,
+            objectiveDays = state.objectives.weeklySportDays,
+            onClick = onOpenSportWeek,
+        )
+
+        TextButton(onClick = onOpenObjectives) {
+            Text("Objectifs d'activité")
+        }
+
+        TodayActivitiesCard(activities = state.todayActivities, onOpenActivity = onOpenActivity)
+
+        if (!state.healthConnect.available || !state.healthConnect.permissionsGranted) {
+            HealthConnectCard(
+                healthConnect = state.healthConnect,
+                onConnect = { healthConnectLauncher.launch(viewModel.healthConnectPermissions) },
             )
         }
 
-        item {
-            TodayActivitiesCard(activities = state.todayActivities, onOpenActivity = onOpenActivity)
-        }
-
-        item {
-            if (!state.healthConnect.available || !state.healthConnect.permissionsGranted) {
-                HealthConnectCard(
-                    healthConnect = state.healthConnect,
-                    onConnect = { healthConnectLauncher.launch(viewModel.healthConnectPermissions) },
-                )
-            }
-        }
-
-        item {
-            when (val sensor = state.sensorState) {
-                is StepSensorState.Unavailable -> Text(
-                    "Podomètre indisponible sur cet appareil : pas et distance estimée inaccessibles.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                is StepSensorState.PermissionDenied -> Text(
-                    "Permission « Activité physique » refusée : pas non comptés.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                is StepSensorState.Reading -> Unit
-            }
-        }
-
-        item {
-            Text(
-                "Les pas sont comptés en continu à partir de l'installation de l'app (le podomètre " +
-                    "du téléphone ne fournit pas d'historique). La synchro Santé Connect est " +
-                    "automatique : pas, distance, calories et activités des autres apps, avec " +
-                    "provenance conservée. L'estimation calories suppose une marche à 4,5 km/h (MET 3,3).",
+        when (val sensor = state.sensorState) {
+            is StepSensorState.Unavailable -> Text(
+                "Podomètre indisponible sur cet appareil : pas et distance estimée inaccessibles.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            is StepSensorState.PermissionDenied -> Text(
+                "Permission « Activité physique » refusée : pas non comptés.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            is StepSensorState.Reading -> Unit
         }
     }
 }
 }
 
 /**
- * Liste « Activités du jour » (style Google Fit) : sessions importées et marche
- * quotidienne, avec type, horaire début-fin, distance et calories par ligne.
+ * Liste « Activités du jour » (style Google Fit) : la marche quotidienne
+ * récapitulée en tête, puis les séances importées avec type, horaire
+ * début-fin, distance et calories ; chaque ligne porte l'icône de son sport.
  */
 @Composable
 private fun TodayActivitiesCard(
@@ -274,14 +291,31 @@ private fun TodayActivitiesCard(
                         .padding(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
-                            activity.label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (activity.isSport) FontWeight.Bold else FontWeight.Medium,
-                            color = if (activity.isSport) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurface,
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f, fill = false),
+                        ) {
+                            Icon(
+                                IndicatorIcons.activityTypeIcon(activity.type()),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = if (activity.isSport) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                activity.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (activity.isSport) FontWeight.Bold else FontWeight.Medium,
+                                color = if (activity.isSport) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                         Text(
                             activity.timeText,
                             style = MaterialTheme.typography.bodySmall,
@@ -300,15 +334,13 @@ private fun TodayActivitiesCard(
                     )
                 }
             }
-            Text(
-                "Marche : distance estimée (foulée 0,413 × taille), calories = activité " +
-                    "nette du jour hors séances sportives.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
+
+/** Type d'activité d'une ligne (repli sûr si le nom n'est plus connu). */
+private fun TodayActivityRow.type(): ActivityType =
+    runCatching { ActivityType.valueOf(typeName) }.getOrDefault(ActivityType.OTHER)
 
 /**
  * Tuile « sport de la semaine » : indicateur de jours d'entraînement hors
@@ -319,6 +351,7 @@ private fun TodayActivitiesCard(
 private fun SportDaysCard(
     sportDays: Int,
     dayLabels: List<String>,
+    objectiveDays: Int,
     onClick: () -> Unit,
 ) {
     Card(
@@ -331,11 +364,29 @@ private fun SportDaysCard(
         ),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Sport cette semaine", style = MaterialTheme.typography.labelLarge)
-            Text(
-                "$sportDays j / 7",
-                style = MaterialTheme.typography.headlineMedium,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(
+                    IndicatorIcons.sportDays,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text("Sport cette semaine", style = MaterialTheme.typography.labelLarge)
+            }
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("$sportDays", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    "/ 7 par semaine",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
+            if (objectiveDays > 0) {
+                Text(
+                    "Objectif : $objectiveDays",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             val labels = if (dayLabels.isEmpty()) "aucune séance synchronisée" else dayLabels.joinToString(", ")
             Text(
                 labels + " · hors marche et randonnée",
@@ -373,7 +424,8 @@ private fun ColoredMetricCard(
     contentColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    provenance: String? = null,
+    icon: (@Composable () -> Unit)? = null,
+    objective: String? = null,
 ) {
     Card(
         modifier = modifier
@@ -381,15 +433,24 @@ private fun ColoredMetricCard(
             .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = color, contentColor = contentColor),
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.labelLarge)
-            Text(value, style = MaterialTheme.typography.headlineMedium)
-            // CDC §0.4 : aucun chiffre affiché sans unité ni badge de provenance.
-            provenance?.let {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    icon?.invoke()
+                    Text(title, style = MaterialTheme.typography.labelLarge)
+                }
+                Text(value, style = MaterialTheme.typography.headlineMedium)
+            }
+            objective?.let {
                 Text(
                     it,
                     style = MaterialTheme.typography.bodySmall,
-                    color = contentColor.copy(alpha = 0.7f),
+                    color = contentColor.copy(alpha = 0.8f),
                 )
             }
         }
