@@ -1,16 +1,16 @@
-# Suivi d'activité — APK V1.0-beta (release minifiée)
+# Suivi d'activité — APK V1.1-beta (release minifiée)
 
 APK **release** (R8 minifié, signé clé debug) construit depuis la branche [`livrable-1`](https://github.com/nath-argo/Suivi-d-activit-/tree/livrable-1) (PR #1).
 
 ## Installation
 
-1. Télécharger [Suivi-V1.0-beta.apk](https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V1.0-beta.apk)
-2. L'ouvrir sur le téléphone (Android 9 / API 28 minimum) — s'installe par-dessus les versions précédentes (même signature, versionCode 13)
+1. Télécharger [Suivi-V1.1-beta.apk](https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V1.1-beta.apk)
+2. L'ouvrir sur le téléphone (Android 9 / API 28 minimum) — s'installe par-dessus les versions précédentes (même signature, versionCode 14)
 3. Vérifier l'empreinte SHA-256 : [SHA256SUMS](https://github.com/nath-argo/Suivi-d-activit-/blob/apk/v0-poc/SHA256SUMS)
 
 Si « problème lors de l'analyse du package » : retélécharger (téléchargement incomplet).
 
-## Contenu V1.0-beta (versionCode 13)
+## Contenu V1.1-beta (versionCode 14)
 
 **Versioning** : V1.0-beta est une version **build** (vibe code) — V0 = alpha, V1 = beta ;
 les versions audit et release du même numéro seront créées par l'outil d'audit puis le
@@ -40,3 +40,18 @@ les versions audit et release du même numéro seront créées par l'outil d'aud
   fond uni, icône thémée Android 13+.
 - **Base V0.2.9** : saisie « 24,5 » stricte, kcal nettes par lap, âge importable
   depuis le profil du téléphone, corrections d'audit v0.2.8.
+
+### Ajouts V1.1-beta
+
+- **Test de fusion des pas (CDC D8)** : carte « Lancer le test » dans l'écran
+  Sources — sonde de 500 pas écrite sur la fenêtre la plus fournie du jour,
+  total relu avant/après, sonde supprimée. Interprétation affichée
+  (ADDITION / FUSION / PARTIEL) → décide de la stratégie d'écriture de V3 ;
+  résultat à consigner dans `docs/observations-sources.md`.
+- **Graphes Poids / Masse grasse** : échelle du bas vers le haut, abscisse =
+  date réelle des enregistrements, mesure unique = point seul (courbe reliée
+  dès 2 mesures).
+- **Swipe horizontal** entre Activités ↔ Données corporelles, avec
+  prévisualisation de l'écran voisin (menu latéral inutile pour changer).
+- **Total en valeur** : pastille ronde colorée, valeur grande et en gras
+  (jour, semaine, mois, année) ; totaux des listes en gras.
