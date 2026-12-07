@@ -1,5 +1,8 @@
 package com.nathargo.suivi.ui.detail
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +16,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -43,8 +48,9 @@ import kotlin.math.pow
  * Échelle étiquetée avec graduations : axe vertical 0 → max (5 graduations,
  * grille pointillée), graduations sur l'axe horizontal (timeAxis = 0h → 24h
  * sur la vue journalière, labels = une étiquette par barre). Barres cliquables
- * (onBarClick) pour le drill-down. Barres dessinées directement, sans animation
- * ni ligne de moyenne.
+ * (onBarClick) pour le drill-down. Animation d'entrée : les barres poussent du
+ * bas vers le haut à chaque changement de données (métrique, période, swipe),
+ * sans ligne de moyenne.
  */
 @Composable
 fun BarChart(
@@ -71,6 +77,21 @@ fun BarChart(
                 "affichage : ${buckets.size} barres, max=${axisText(rawMax)}, " +
                     "échelle=${axisText(scaleMax)}, barres>0=${buckets.count { it.value > 0.0 }}",
             )
+        }
+    }
+
+    // Progression 0 → 1 relancée à chaque changement de contenu (égalité
+    // structurelle : un simple recomposition ne relance pas l'animation).
+    val progress = remember { Animatable(1f) }
+    LaunchedEffect(buckets) {
+        if (buckets.isNotEmpty()) {
+            progress.snapTo(0f)
+            progress.animateTo(
+                1f,
+                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+            )
+        } else {
+            progress.snapTo(1f)
         }
     }
 
@@ -150,7 +171,10 @@ fun BarChart(
 
                 buckets.forEachIndexed { index, bucket ->
                     if (bucket.value <= 0.0) return@forEachIndexed
-                    val barHeight = (bucket.value / scaleMax * chartHeight).toFloat().coerceAtLeast(2f)
+                    val barHeight =
+                        ((bucket.value / scaleMax * chartHeight).toFloat() * progress.value)
+                            .coerceAtLeast(0f)
+                    if (barHeight < 1f) return@forEachIndexed
                     drawRoundRect(
                         color = if (bucket.hasData) barColor else emptyColor,
                         topLeft = Offset(x = index * (barWidth + gap), y = baselineY - barHeight),

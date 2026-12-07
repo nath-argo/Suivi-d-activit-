@@ -5,6 +5,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -55,6 +60,7 @@ import com.nathargo.suivi.ui.activity.ActivityDetailScreen
 import com.nathargo.suivi.ui.chrome.ChromeViewModel
 import com.nathargo.suivi.ui.detail.DetailScreen
 import com.nathargo.suivi.ui.home.HomeScreen
+import com.nathargo.suivi.ui.home.SportWeekScreen
 import com.nathargo.suivi.ui.profile.ProfileScreen
 import com.nathargo.suivi.ui.sources.SourcesScreen
 import com.nathargo.suivi.ui.sync.SyncScreen
@@ -82,6 +88,7 @@ private object Destinations {
     const val ACTIVITY = "activity/{sessionId}"
     const val SYNC = "synchro"
     const val SOURCES = "sources"
+    const val SPORT_WEEK = "sport-semaine"
 
     fun detail(metric: String) = "detail/$metric"
     fun activity(sessionId: String) = "activity/$sessionId"
@@ -122,6 +129,7 @@ fun SuiviApp() {
         Destinations.SOURCES -> "Sources"
         Destinations.ACTIVITY -> "Détail d'activité"
         Destinations.DETAIL -> "Historique"
+        Destinations.SPORT_WEEK -> "Sport de la semaine"
         else -> "Suivi d'activité"
     }
 
@@ -187,12 +195,23 @@ fun SuiviApp() {
                 navController = navController,
                 startDestination = Destinations.HOME,
                 modifier = Modifier.padding(padding),
+                // Transitions de pages : entrée par glissement latéral + fondu,
+                // sortie en fondu ; au retour (pop), la page sort vers la droite.
+                enterTransition = {
+                    fadeIn(tween(220)) + slideInHorizontally(tween(260)) { it / 5 }
+                },
+                exitTransition = { fadeOut(tween(160)) },
+                popEnterTransition = { fadeIn(tween(220)) },
+                popExitTransition = {
+                    fadeOut(tween(200)) + slideOutHorizontally(tween(240)) { it / 5 }
+                },
             ) {
                 composable(Destinations.HOME) {
                     HomeScreen(
                         onOpenDetail = { metric -> navigate(Destinations.detail(metric)) },
                         onOpenActivity = { sessionId -> navigate(Destinations.activity(sessionId)) },
                         onOpenProfile = { navigate(Destinations.PROFILE) },
+                        onOpenSportWeek = { navigate(Destinations.SPORT_WEEK) },
                     )
                 }
                 composable(Destinations.PROFILE) {
@@ -220,6 +239,11 @@ fun SuiviApp() {
                 }
                 composable(Destinations.SOURCES) {
                     SourcesScreen()
+                }
+                composable(Destinations.SPORT_WEEK) {
+                    SportWeekScreen(
+                        onOpenActivity = { sessionId -> navigate(Destinations.activity(sessionId)) },
+                    )
                 }
             }
         }

@@ -1,6 +1,14 @@
 package com.nathargo.suivi.ui.detail
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -124,7 +132,9 @@ fun DetailScreen(
 
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(),
                 shape = MaterialTheme.shapes.extraLarge,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.7f),
@@ -153,30 +163,42 @@ fun DetailScreen(
                             }
                         },
                     ) {
-                        if (state.isHourly) {
-                            val hourly = state.dayDetail?.hourly.orEmpty()
-                            BarChart(
-                                buckets = hourly.map { slot ->
-                                    StatsAggregation.Bucket(
-                                        label = slot.label,
-                                        value = slot.value,
-                                        days = 1,
-                                        hasData = slot.hasData,
-                                        anchorDate = state.anchor,
-                                    )
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                timeAxis = true,
-                            )
-                        } else {
-                            BarChart(
-                                buckets = state.buckets,
-                                modifier = Modifier.fillMaxWidth(),
-                                onBarClick = { index ->
-                                    viewModel.openDrillDown(state.buckets[index].anchorDate)
-                                },
-                                labels = state.period != Period.YEAR,
-                            )
+                        // Transition entre graphes : glissement vertical + fondu
+                        // à chaque changement de métrique, de période ou de date
+                        // (swipe, flèches, drill-down), style Google Health.
+                        AnimatedContent(
+                            targetState = chartKey,
+                            transitionSpec = {
+                                (fadeIn(tween(260)) + slideInVertically(tween(260)) { it / 6 })
+                                    .togetherWith(fadeOut(tween(160)))
+                            },
+                            label = "chart",
+                        ) {
+                            if (state.isHourly) {
+                                val hourly = state.dayDetail?.hourly.orEmpty()
+                                BarChart(
+                                    buckets = hourly.map { slot ->
+                                        StatsAggregation.Bucket(
+                                            label = slot.label,
+                                            value = slot.value,
+                                            days = 1,
+                                            hasData = slot.hasData,
+                                            anchorDate = state.anchor,
+                                        )
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    timeAxis = true,
+                                )
+                            } else {
+                                BarChart(
+                                    buckets = state.buckets,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onBarClick = { index ->
+                                        viewModel.openDrillDown(state.buckets[index].anchorDate)
+                                    },
+                                    labels = state.period != Period.YEAR,
+                                )
+                            }
                         }
                     }
                     state.dayDetail?.hourlyNote?.let {
@@ -211,7 +233,7 @@ fun DetailScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (state.canPopDrill) {
+                    AnimatedVisibility(visible = state.canPopDrill) {
                         TextButton(onClick = { viewModel.popDrillDown() }) {
                             Text("↑ Revenir à la période parente")
                         }
