@@ -80,8 +80,52 @@ class ProfileViewModel @Inject constructor(
     /** Note du dernier enregistrement/suppression de mesure. */
     val entryNote = MutableStateFlow<String?>(null)
 
-    /** Permissions d'écriture Santé Connect à demander au besoin. */
+    /** Permissions d'écriture Santé Connect (demandées au besoin, à l'enregistrement). */
     val bodyWritePermissions: Set<String> = healthConnectRepository.bodyWritePermissions
+
+    /**
+     * Vrai quand des types de la dernière mesure n'ont pas pu être écrits faute
+     * de permission : l'écran déclenche alors le popup Santé Connect, et une
+     * fois accordées, la mesure est complétée (écriture idempotente via
+     * clientRecordId — jamais de doublon).
+     */
+    val writePermissionNeeded = MutableStateFlow(false)
+
+    private var lastSavedEntryId: Long? = null
+
+    /** Après le popup : complète dans Santé Connect les types devenus permis. */
+    fun onWritePermissionResult() {
+        writePermissionNeeded.value = false
+        val id = lastSavedEntryId ?: return
+        viewModelScope.launch {
+            try {
+                val entity = bodyCompositionRepository.byId(id) ?: return@launch
+                val result = healthConnectRepository.writeBodyEntry(
+                    HealthConnectRepository.BodyEntry(
+                        timestampMillis = entity.timestampMillis,
+                        weightKg = entity.weightKg,
+                        heightCm = entity.heightCm,
+                        bodyFatPercent = entity.bodyFatPercent,
+                        boneMassKg = entity.boneMassKg,
+                    ),
+                )
+                if (result.written.isNotEmpty()) {
+                    bodyCompositionRepository.save(entity.copy(writtenToHealthConnect = true))
+                }
+                entryNote.value = buildString {
+                    append("Mesure complétée dans Santé Connect.")
+                    if (result.written.isNotEmpty()) {
+                        append(" Écrits : ${result.written.joinToString()}.")
+                    }
+                    if (result.skipped.isNotEmpty()) {
+                        append(" Toujours ignorés : ${result.skipped.joinToString()}.")
+                    }
+                }
+            } catch (e: Exception) {
+                SuiviLog.e(TAG, "échec de complétion Santé Connect après permissions", e)
+            }
+        }
+    }
 
     init {
         seedFromSavedProfile()
@@ -252,6 +296,10 @@ class ProfileViewModel @Inject constructor(
                     finalId = bodyCompositionRepository.save(
                         entity.copy(id = savedId, writtenToHealthConnect = true),
                     )
+                }
+                if (writeResult.skipped.isNotEmpty()) {
+                    writePermissionNeeded.value = true
+                    lastSavedEntryId = finalId
                 }
 
                 updateProfileFromEntry(entity)

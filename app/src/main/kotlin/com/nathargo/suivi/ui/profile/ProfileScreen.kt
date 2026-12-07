@@ -1,13 +1,21 @@
 package com.nathargo.suivi.ui.profile
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -33,21 +41,28 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.health.connect.client.PermissionController
 import com.nathargo.suivi.data.db.BodyMeasurementEntity
-import com.nathargo.suivi.domain.history.StatsAggregation
 import com.nathargo.suivi.domain.model.Sex
 import com.nathargo.suivi.log.SuiviLog
-import com.nathargo.suivi.ui.detail.BarChart
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -67,11 +82,21 @@ fun ProfileScreen(
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     val draft by viewModel.draft.collectAsStateWithLifecycle()
     val entryNote by viewModel.entryNote.collectAsStateWithLifecycle()
+    val writePermissionNeeded by viewModel.writePermissionNeeded.collectAsStateWithLifecycle()
 
+    // Demande de permissions d'écriture déclenchée uniquement quand des types
+    // d'une mesure viennent d'être ignorés faute de permission (popup système).
     val writeLauncher = rememberLauncherForActivityResult(
         PermissionController.createRequestPermissionResultContract(),
     ) { granted ->
         SuiviLog.i("Profile", "permissions écriture Santé Connect accordées : ${granted.size}")
+        viewModel.onWritePermissionResult()
+    }
+
+    LaunchedEffect(writePermissionNeeded) {
+        if (writePermissionNeeded) {
+            writeLauncher.launch(viewModel.bodyWritePermissions)
+        }
     }
 
     Column(
@@ -97,20 +122,13 @@ fun ProfileScreen(
             Text("  Ajouter une mesure")
         }
 
-        OutlinedButton(
-            onClick = { writeLauncher.launch(viewModel.bodyWritePermissions) },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Autoriser l'écriture dans Santé Connect")
-        }
-
         entryNote?.let { note ->
             Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
 
         LatestMeasureHeader(entries.firstOrNull())
 
-        WeightEvolutionChart(entries)
+        BodyTrendChart(entries)
 
         HistorySection(
             entries = entries,
@@ -203,30 +221,187 @@ private fun Metric(label: String, value: String, unit: String) {
     }
 }
 
-/** Évolution du poids (type Basic-Fit) : une barre par mesure datée. */
+/**
+ * Évolution de la composition corporelle (type Basic-Fit) : nuage de points
+ * relié par des courbes, double axe — poids (kg, à gauche, couleur primaire)
+ * et masse grasse (% , à droite, couleur tertiaire). Une courbe n'est tracée
+ * que si au moins deux mesures portent la donnée.
+ */
 @Composable
-private fun WeightEvolutionChart(entries: List<BodyMeasurementEntity>) {
+private fun BodyTrendChart(entries: List<BodyMeasurementEntity>) {
     val weighted = entries.filter { it.weightKg != null }.sortedBy { it.timestampMillis }
-    if (weighted.size < 2) return
-    val buckets = weighted.map { entity ->
-        val date = Instant.ofEpochMilli(entity.timestampMillis).atZone(ZoneId.systemDefault()).toLocalDate()
-        StatsAggregation.Bucket(
-            label = shortDayFormat.format(date),
-            value = entity.weightKg ?: 0.0,
-            days = 1,
-            hasData = true,
-            anchorDate = date,
-        )
+    val fatEntries = entries.filter { it.bodyFatPercent != null }.sortedBy { it.timestampMillis }
+    if (weighted.size < 2 && fatEntries.size < 2) return
+
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val gridColor = MaterialTheme.colorScheme.outlineVariant
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    val weightScale = Scale.of(weighted.mapNotNull { it.weightKg }, unitLabel = "kg")
+    val fatScale = Scale.of(fatEntries.mapNotNull { it.bodyFatPercent }, unitLabel = "%")
+
+    Column {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            LegendDot(primary, "Poids (kg)")
+            if (fatScale != null) LegendDot(tertiary, "Masse grasse (%)")
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(180.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(38.dp)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End,
+            ) {
+                (0..4).forEach { i ->
+                    Text(
+                        weightScale?.tickText(i) ?: "",
+                        fontSize = 8.sp,
+                        color = labelColor,
+                    )
+                }
+            }
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
+                drawLine(
+                    color = gridColor,
+                    start = Offset(0f, size.height * 0.25f),
+                    end = Offset(size.width, size.height * 0.25f),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
+                    strokeWidth = 1f,
+                )
+                drawLine(
+                    color = gridColor,
+                    start = Offset(0f, size.height * 0.75f),
+                    end = Offset(size.width, size.height * 0.75f),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
+                    strokeWidth = 1f,
+                )
+                if (weightScale != null && weighted.size >= 2) {
+                    drawSeries(weighted, { it.weightKg }, weightScale, primary)
+                }
+                if (fatScale != null && fatEntries.size >= 2) {
+                    drawSeries(fatEntries, { it.bodyFatPercent }, fatScale, tertiary)
+                }
+            }
+            if (fatScale != null) {
+                Column(
+                    modifier = Modifier
+                        .width(38.dp)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.Start,
+                ) {
+                    (0..4).forEach { i ->
+                        Text(
+                            fatScale.tickText(i),
+                            fontSize = 8.sp,
+                            color = labelColor,
+                        )
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            weighted.firstOrNull()?.let { Text(xLabel(it), fontSize = 8.sp, color = labelColor) }
+            weighted.lastOrNull()?.let { Text(xLabel(it), fontSize = 8.sp, color = labelColor) }
+        }
     }
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Évolution du poids", style = MaterialTheme.typography.titleSmall)
-            BarChart(
-                buckets = buckets,
-                modifier = Modifier.fillMaxWidth(),
-                labels = true,
+}
+
+private fun xLabel(entity: BodyMeasurementEntity): String {
+    val date = Instant.ofEpochMilli(entity.timestampMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+    return shortDayFormat.format(date)
+}
+
+private fun DrawScope.drawSeries(
+    series: List<BodyMeasurementEntity>,
+    valueOf: (BodyMeasurementEntity) -> Double?,
+    scale: Scale,
+    color: Color,
+) {
+    val points = series.mapIndexedNotNull { index, entity ->
+        valueOf(entity)?.let { value ->
+            val x = if (series.size == 1) {
+                size.width / 2f
+            } else {
+                index * size.width / (series.size - 1)
+            }
+            val y = size.height - (scale.fractionOf(value) * size.height).toFloat()
+            Offset(x, y)
+        }
+    }
+    if (points.size < 2) return
+    val path = Path().apply {
+        moveTo(points.first().x, points.first().y)
+        for (i in 1 until points.size) {
+            val previous = points[i - 1]
+            val current = points[i]
+            val midX = (previous.x + current.x) / 2f
+            cubicTo(midX, previous.y, midX, current.y, current.x, current.y)
+        }
+    }
+    drawPath(path, color = color, style = Stroke(width = 3f, cap = StrokeCap.Round))
+    points.forEach { point ->
+        drawCircle(color = color, radius = 5f, center = point)
+        drawCircle(color = Color.Black, radius = 2f, center = point, alpha = 0.25f)
+    }
+}
+
+/** Échelle verticale d'une série (bornes arrondies, 5 graduations). */
+private data class Scale(
+    val min: Double,
+    val max: Double,
+    private val unitLabel: String,
+) {
+    val span: Double get() = (max - min).coerceAtLeast(1e-9)
+
+    fun fractionOf(value: Double): Double = ((value - min) / span).coerceIn(0.0, 1.0)
+
+    /** Texte de la i-ème graduation (0 en bas → 4 en haut). */
+    fun tickText(i: Int): String {
+        val value = min + span * i / 4.0
+        val rounded = Math.round(value * 10.0) / 10.0
+        return if (rounded == rounded.toLong().toDouble()) {
+            rounded.toLong().toString()
+        } else {
+            String.format(Locale.FRANCE, "%.1f", rounded)
+        }
+    }
+
+    companion object {
+        /** Bornes élargies de 10 % de chaque côté (données plates ⇒ ±1). */
+        fun of(values: List<Double>, unitLabel: String): Scale? {
+            if (values.isEmpty()) return null
+            val rawMin = values.min()
+            val rawMax = values.max()
+            val padding = if (rawMax - rawMin < 1e-9) 1.0 else (rawMax - rawMin) * 0.10
+            return Scale(
+                min = (rawMin - padding).coerceAtLeast(0.0),
+                max = rawMax + padding,
+                unitLabel = unitLabel,
             )
         }
+    }
+}
+
+@Composable
+private fun LegendDot(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(modifier = Modifier.size(8.dp).background(color, CircleShape))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
