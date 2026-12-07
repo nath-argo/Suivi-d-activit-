@@ -22,9 +22,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.PermissionController
 import androidx.hilt.navigation.compose.hiltViewModel
+import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nathargo.suivi.data.steps.StepSensorState
 import com.nathargo.suivi.log.SuiviLog
@@ -51,6 +54,7 @@ fun HomeScreen(
     onOpenDetail: (String) -> Unit,
     onOpenActivity: (String) -> Unit,
     onOpenProfile: () -> Unit,
+    onOpenSportWeek: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -75,9 +79,25 @@ fun HomeScreen(
 
     // Synchro par tirage vers le bas (gestuelle standard Android) ; la synchro
     // automatique au démarrage et l'écran Synchro restent inchangés.
+    // Contournement du comportement de PullToRefreshBox (material3 1.3.x) : si
+    // la synchro est déjà en cours ou très courte, isRefreshing retombe avant
+    // la fin du geste et le rafraîchissement semble inopérant — on garantit
+    // une fenêtre visible d'au moins 600 ms après chaque geste.
+    val pullState = rememberPullToRefreshState()
+    var refreshWindow by remember { mutableStateOf(false) }
+    LaunchedEffect(syncState.running) {
+        if (!syncState.running && refreshWindow) {
+            delay(600)
+            refreshWindow = false
+        }
+    }
     PullToRefreshBox(
-        isRefreshing = syncState.running,
-        onRefresh = viewModel::syncNow,
+        isRefreshing = syncState.running || refreshWindow,
+        onRefresh = {
+            refreshWindow = true
+            viewModel.syncNow()
+        },
+        state = pullState,
         modifier = Modifier.fillMaxSize(),
     ) {
     LazyColumn(
@@ -143,7 +163,6 @@ fun HomeScreen(
                 color = MaterialTheme.colorScheme.tertiaryContainer,
                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                 onClick = { onOpenDetail("CALORIES_TOTAL") },
-                provenance = stats?.provenanceLabel ?: "Téléphone",
             )
         }
 
@@ -156,7 +175,6 @@ fun HomeScreen(
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     onClick = { onOpenDetail("STEPS") },
                     modifier = Modifier.weight(1f),
-                    provenance = state.todayResult?.provenanceLabel ?: "Téléphone",
                 )
                 ColoredMetricCard(
                     title = "Distance du jour",
@@ -165,7 +183,6 @@ fun HomeScreen(
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     onClick = { onOpenDetail("DISTANCE_KM") },
                     modifier = Modifier.weight(1f),
-                    provenance = state.todayResult?.provenanceLabel ?: "Téléphone",
                 )
             }
         }
@@ -173,8 +190,8 @@ fun HomeScreen(
         item {
             SportDaysCard(
                 sportDays = state.sportDays,
-                activities = state.sportWeekActivities,
-                onOpenActivity = onOpenActivity,
+                dayLabels = state.sportDayLabels,
+                onClick = onOpenSportWeek,
             )
         }
 
@@ -294,17 +311,20 @@ private fun TodayActivitiesCard(
 }
 
 /**
- * Carte « Sport cette semaine » : liste des séances sportives (hors marche
- * et randonnée) de la semaine, avec type, jour, horaire, distance, calories.
+ * Tuile « sport de la semaine » : indicateur de jours d'entraînement hors
+ * marche et randonnée (lun → dim) ; la liste des séances vit dans l'écran
+ * ouvert au clic (Sport de la semaine).
  */
 @Composable
 private fun SportDaysCard(
     sportDays: Int,
-    activities: List<SportWeekRow>,
-    onOpenActivity: (String) -> Unit,
+    dayLabels: List<String>,
+    onClick: () -> Unit,
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -313,56 +333,14 @@ private fun SportDaysCard(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Sport cette semaine", style = MaterialTheme.typography.labelLarge)
             Text(
-                "$sportDays jour(x) · hors marche et randonnée",
+                "$sportDays j / 7",
+                style = MaterialTheme.typography.headlineMedium,
+            )
+            val labels = if (dayLabels.isEmpty()) "aucune séance synchronisée" else dayLabels.joinToString(", ")
+            Text(
+                labels + " · hors marche et randonnée",
                 style = MaterialTheme.typography.bodySmall,
             )
-            if (activities.isEmpty()) {
-                Text(
-                    "Aucune séance synchronisée cette semaine.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                activities.forEachIndexed { index, activity ->
-                    if (index > 0) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenActivity(activity.sessionId) }
-                            .padding(vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                activity.label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                activity.dayLabel,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        val parts = buildList {
-                            add(activity.timeText)
-                            if (activity.distanceKm > 0.0) add("%.2f km".format(Locale.FRANCE, activity.distanceKm))
-                            if (activity.kcal > 0.0) add("%.0f kcal".format(Locale.FRANCE, activity.kcal))
-                            if (activity.steps > 0) add("%,d pas".format(Locale.FRANCE, activity.steps))
-                        }
-                        Text(
-                            parts.joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
         }
     }
 }
