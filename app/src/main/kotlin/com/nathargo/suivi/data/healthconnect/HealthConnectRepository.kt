@@ -31,6 +31,7 @@ import com.nathargo.suivi.log.SuiviLog
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -351,54 +352,72 @@ class HealthConnectRepository @Inject constructor(
     )
 
     /**
-     * Somme des enregistrements écrits par chaque application dans Santé
-     * Connect sur les [days] derniers jours, par type. Lecture seule.
+     * Totaux écrits par chaque application pour une journée civile (minuit
+     * local → minuit local), calculés avec l'API d'agrégation de Santé Connect
+     * restreinte à une origine : même sémantique de fusion des enregistrements
+     * qui se chevauchent que l'application Santé Connect elle-même (les sommes
+     * brutes d'enregistrements surestimeraient — intervalles doublés).
+     * Le nombre d'enregistrements et la dernière écriture viennent des
+     * enregistrements bruts du jour (l'agrégation ne les expose pas).
      */
-    suspend fun readSourceTotals(days: Int): List<SourceTotals> {
-        val end = Instant.now()
-        val filter = TimeRangeFilter.between(end.minus(days.toLong(), ChronoUnit.DAYS), end)
+    suspend fun readSourceTotalsForDay(date: LocalDate): List<SourceTotals> {
+        val zone = ZoneId.systemDefault()
+        val start = date.atStartOfDay(zone).toInstant()
+        val end = date.plusDays(1).atStartOfDay(zone).toInstant()
+        val timeRange = TimeRangeFilter.between(start, end)
         val client = HealthConnectClient.getOrCreate(context)
 
         class Acc {
-            var steps: Long = 0L
-            var distanceKm: Double = 0.0
-            var activeKcal: Double = 0.0
-            var totalKcal: Double = 0.0
             var count: Int = 0
             var last: Long = 0L
         }
-        val acc = LinkedHashMap<String, Acc>()
+        val raw = LinkedHashMap<String, Acc>()
 
-        suspend fun <T : androidx.health.connect.client.records.Record> collect(
+        suspend fun <T : androidx.health.connect.client.records.Record> scan(
             recordClass: kotlin.reflect.KClass<T>,
-            valueOf: (T) -> Double,
-            addTo: (Acc, Double) -> Unit,
         ) {
             runCatching {
-                client.readRecords(ReadRecordsRequest(recordClass, timeRangeFilter = filter)).records
+                client.readRecords(ReadRecordsRequest(recordClass, timeRangeFilter = timeRange)).records
             }.onFailure {
                 SuiviLog.w(TAG, "lecture sources (${recordClass.simpleName}) impossible : ${it.message}")
             }.getOrDefault(emptyList()).forEach { record ->
-                val origin = record.metadata.dataOrigin.packageName
-                val entry = acc.getOrPut(origin) { Acc() }
-                addTo(entry, valueOf(record))
+                val entry = raw.getOrPut(record.metadata.dataOrigin.packageName) { Acc() }
                 entry.count += 1
                 entry.last = maxOf(entry.last, record.metadata.lastModifiedTime.toEpochMilli())
             }
         }
 
-        collect(StepsRecord::class, { it.count.toDouble() }) { a, v -> a.steps += v.toLong() }
-        collect(DistanceRecord::class, { it.distance.inKilometers }) { a, v -> a.distanceKm += v }
-        collect(ActiveCaloriesBurnedRecord::class, { it.energy.inKilocalories }) { a, v -> a.activeKcal += v }
-        collect(TotalCaloriesBurnedRecord::class, { it.energy.inKilocalories }) { a, v -> a.totalKcal += v }
+        scan(StepsRecord::class)
+        scan(DistanceRecord::class)
+        scan(ActiveCaloriesBurnedRecord::class)
+        scan(TotalCaloriesBurnedRecord::class)
 
-        return acc.map { (origin, entry) ->
+        return raw.map { (origin, entry) ->
+            val aggregate = runCatching {
+                client.aggregate(
+                    AggregateRequest(
+                        metrics = setOf(
+                            StepsRecord.COUNT_TOTAL,
+                            DistanceRecord.DISTANCE_TOTAL,
+                            ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL,
+                            TotalCaloriesBurnedRecord.ENERGY_TOTAL,
+                        ),
+                        timeRangeFilter = timeRange,
+                        dataOriginFilter = setOf(DataOrigin(origin)),
+                    ),
+                )
+            }.onFailure {
+                SuiviLog.w(TAG, "agrégat sources ($origin, $date) impossible : ${it.message}")
+            }.getOrNull()
+
+            val activeKcal = aggregate?.get(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)?.inKilocalories ?: 0.0
+            val totalKcal = aggregate?.get(TotalCaloriesBurnedRecord.ENERGY_TOTAL)?.inKilocalories ?: 0.0
             SourceTotals(
                 dataOrigin = origin,
-                steps = entry.steps,
-                distanceKm = entry.distanceKm,
-                activeKcal = entry.activeKcal,
-                totalKcal = entry.totalKcal,
+                steps = aggregate?.get(StepsRecord.COUNT_TOTAL) ?: 0L,
+                distanceKm = aggregate?.get(DistanceRecord.DISTANCE_TOTAL)?.inKilometers ?: 0.0,
+                activeKcal = activeKcal,
+                totalKcal = totalKcal,
                 recordCount = entry.count,
                 lastWriteMillis = entry.last,
             )

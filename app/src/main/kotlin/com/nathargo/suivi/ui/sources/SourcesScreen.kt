@@ -13,9 +13,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -59,8 +64,36 @@ fun SourcesScreen(
         }
 
         item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { viewModel.shiftDay(-1) }) {
+                    Icon(Icons.Filled.ChevronLeft, contentDescription = "Journée précédente")
+                }
+                Text(
+                    state.dateLabel.ifEmpty { "Journée" },
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = { viewModel.shiftDay(1) }) {
+                    Icon(Icons.Filled.ChevronRight, contentDescription = "Journée suivante")
+                }
+            }
+        }
+
+        if (!state.isToday) {
+            item {
+                TextButton(onClick = { viewModel.backToToday() }) {
+                    Text("Revenir à aujourd'hui")
+                }
+            }
+        }
+
+        item {
             Text(
-                "Applications écrivant dans Santé Connect — ${state.periodDays} derniers jours. " +
+                "Applications écrivant dans Santé Connect — totaux de la journée. " +
                     "Provenance réelle de chaque écriture (dataOrigin).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -95,7 +128,7 @@ fun SourcesScreen(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        "Aucune source n'a écrit de données dans Santé Connect sur la période.",
+                        "Aucune source n'a écrit de données dans Santé Connect ce jour-là.",
                         modifier = Modifier.padding(12.dp),
                         style = MaterialTheme.typography.bodyMedium,
                     )

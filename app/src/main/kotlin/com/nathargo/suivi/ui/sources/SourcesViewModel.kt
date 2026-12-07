@@ -6,6 +6,7 @@ import com.nathargo.suivi.data.healthconnect.HealthConnectRepository
 import com.nathargo.suivi.ui.common.OriginLabels
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -40,7 +41,10 @@ data class SourcesUiState(
     val available: Boolean = true,
     val filter: SourceMetricFilter = SourceMetricFilter.ALL,
     val rows: List<SourceRow> = emptyList(),
-    val periodDays: Int = 30,
+    /** Journée affichée : totaux alignés sur l'app Santé Connect (par jour). */
+    val selectedDate: LocalDate = LocalDate.now(),
+    val isToday: Boolean = true,
+    val dateLabel: String = "",
     val error: String? = null,
 )
 
@@ -64,12 +68,27 @@ class SourcesViewModel @Inject constructor(
         state.update { it.copy(filter = value) }
     }
 
+    fun selectDate(date: LocalDate) {
+        state.update { it.copy(selectedDate = date) }
+        refresh()
+    }
+
+    fun shiftDay(delta: Int) {
+        selectDate(state.value.selectedDate.plusDays(delta.toLong()))
+    }
+
+    fun backToToday() {
+        selectDate(LocalDate.now())
+    }
+
     fun refresh() {
         viewModelScope.launch {
+            val date = state.value.selectedDate
             state.update { it.copy(loading = true, error = null) }
-            runCatching { healthConnectRepository.readSourceTotals(state.value.periodDays) }
+            runCatching { healthConnectRepository.readSourceTotalsForDay(date) }
                 .onSuccess { totals ->
                     val formatter = DateTimeFormatter.ofPattern("dd/MM HH:mm")
+                    val dateLabel = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE).format(date)
                     state.update {
                         it.copy(
                             loading = false,
@@ -93,6 +112,9 @@ class SourcesViewModel @Inject constructor(
                                     },
                                 )
                             },
+                            selectedDate = date,
+                            isToday = date == LocalDate.now(),
+                            dateLabel = dateLabel,
                         )
                     }
                 }
