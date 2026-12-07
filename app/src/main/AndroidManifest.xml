@@ -14,6 +14,11 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.BODY_SENSORS" />
 
+    <!-- V0.2.9 : lecture de la date de naissance du profil du téléphone
+         (ContactsContract.Profile, écran Données corporelles → âge).
+         Santé Connect n'expose aucun type de date de naissance. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+
     <!-- V0.2, CDC §2/§4.6 : lecture Health Connect (historique passé, provenance conservée).
          Périmètre validé par l'utilisateur (capture « Accès de l'app ») : Activité, Constantes,
          Données corporelles, Nutrition. Lecture seule, aucune écriture. -->
