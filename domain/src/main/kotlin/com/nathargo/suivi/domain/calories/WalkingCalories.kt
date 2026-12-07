@@ -32,6 +32,30 @@ object WalkingCalories {
     fun netSegment(segment: WalkSegment, weightKg: Double, bmrPerHour: Double): Double =
         (grossSegment(segment, weightKg) - bmrPerHour * (segment.durationMinutes / 60.0)).coerceAtLeast(0.0)
 
+    /**
+     * Net d'un laps de marche (vue Jour) recalculé depuis ses mesures : MET
+     * déterminé par la vitesse réelle du laps (distance mesurée / durée),
+     * vitesse supposée 4,5 km/h si la distance ou la durée est inconnue.
+     * Brut = MET × poids × durée(h) ; net = brut − BMR horaire × durée(h).
+     */
+    fun netLap(
+        steps: Int,
+        distanceKm: Double,
+        durationMinutes: Double,
+        weightKg: Double,
+        bmrPerHour: Double,
+    ): Double {
+        require(steps >= 0) { "pas doit être >= 0" }
+        require(durationMinutes >= 0.0) { "durée doit être >= 0 min" }
+        require(weightKg > 0.0) { "poids doit être > 0 kg" }
+        val hours = durationMinutes / 60.0
+        if (hours <= 0.0) return 0.0
+        val speedKmh = if (distanceKm > 0.0) distanceKm / hours else ContinuousWalk.ASSUMED_SPEED_KMH
+        val met = MetTable.walking(speedKmh)
+        val gross = met * weightKg * hours
+        return (gross - bmrPerHour * hours).coerceAtLeast(0.0)
+    }
+
     /** Totaux d'une sortie : brut et net, en kcal. */
     data class Totals(val grossKcal: Double, val netKcal: Double)
 

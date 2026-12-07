@@ -16,9 +16,18 @@ object StepLaps {
         val endMillis: Long,
         val steps: Int,
         val origin: String,
+        /** Distance mesurée des enregistrements chevauchant le laps (km, 0 si inconnue). */
+        val distanceKm: Double = 0.0,
     )
 
-    fun usefulLaps(stepSpans: List<TimedValue>): List<Lap> {
+    fun usefulLaps(stepSpans: List<TimedValue>): List<Lap> = usefulLaps(stepSpans, emptyList())
+
+    /**
+     * Laps enrichis de la distance mesurée : pour chaque laps, somme des
+     * enregistrements de distance chevauchant sa fenêtre temporelle
+     * (chevauchement partiel accepté : la distance est un flux continu).
+     */
+    fun usefulLaps(stepSpans: List<TimedValue>, distanceSpans: List<TimedValue>): List<Lap> {
         val sorted = stepSpans
             .filter { it.value > 0.0 && it.endMillis >= it.startMillis }
             .sortedBy { it.startMillis }
@@ -42,6 +51,17 @@ object StepLaps {
                 )
             }
         }
-        return laps
+        return laps.map { lap ->
+            lap.copy(
+                distanceKm = distanceSpans
+                    .filter {
+                        it.value > 0.0 &&
+                            it.endMillis >= it.startMillis &&
+                            it.startMillis <= lap.endMillis &&
+                            it.endMillis >= lap.startMillis
+                    }
+                    .sumOf { it.value },
+            )
+        }
     }
 }
