@@ -109,6 +109,15 @@ class DailyStatsRepository @Inject constructor(
     suspend fun refreshTodayFromHealthConnect() {
         val today = LocalDate.now()
         val todayStats = healthConnectRepository.readDailyAggregates(today, today).firstOrNull() ?: return
+        // Un agrégat vide (0 pas, 0 km, 0 kcal) ne doit jamais écraser une ligne
+        // existante : les sources publient le jour courant avec du retard, et
+        // l'écrasement provoquait une remise à zéro visible du compteur.
+        val hasData = todayStats.steps > 0 || todayStats.distanceKm > 0.0 ||
+            todayStats.netKcal > 0.0 || todayStats.grossKcal > 0.0
+        if (!hasData) {
+            SuiviLog.i(TAG, "agrégat du jour vide côté Health Connect : ligne conservée")
+            return
+        }
         dao.upsert(todayStats.toEntity())
         SuiviLog.i(TAG, "jour courant récupéré depuis Health Connect : ${todayStats.steps} pas")
     }

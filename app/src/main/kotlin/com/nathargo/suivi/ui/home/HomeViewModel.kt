@@ -10,6 +10,7 @@ import com.nathargo.suivi.data.results.DailyResultsRepository
 import com.nathargo.suivi.data.steps.DailyStepsRepository
 import com.nathargo.suivi.data.steps.StepSensorState
 import com.nathargo.suivi.data.sync.ActivitySessionRepository
+import com.nathargo.suivi.data.stats.DailyStatsRepository
 import com.nathargo.suivi.data.sync.SyncManager
 import com.nathargo.suivi.data.sync.SyncManager.SyncState
 import com.nathargo.suivi.domain.activity.SportDays
@@ -108,6 +109,7 @@ class HomeViewModel @Inject constructor(
     private val profileRepository: ProfileRepository,
     dailyResultsRepository: DailyResultsRepository,
     dailyStepsRepository: DailyStepsRepository,
+    private val dailyStatsRepository: DailyStatsRepository,
     private val activitySessionRepository: ActivitySessionRepository,
     private val healthConnectRepository: HealthConnectRepository,
     private val objectivesRepository: ObjectivesRepository,
@@ -279,6 +281,18 @@ class HomeViewModel @Inject constructor(
 
     init {
         refreshHealthConnectState()
+        // Rafraîchissement périodique du jour courant depuis Health Connect :
+        // la priorité est donnée à l'import (une seule source de référence),
+        // mais les sources publient le jour en cours avec du retard — sans ce
+        // rafraîchissement, les tuiles restaient figées jusqu'à la prochaine
+        // synchro manuelle (compteur « qui ne s'actualise plus »).
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(REFRESH_TODAY_INTERVAL_MS)
+                runCatching { dailyStatsRepository.refreshTodayFromHealthConnect() }
+                    .onFailure { SuiviLog.w(TAG, "rafraîchissement du jour impossible : ${it.message}") }
+            }
+        }
     }
 
     fun syncNow() {
@@ -316,5 +330,8 @@ class HomeViewModel @Inject constructor(
 
     private companion object {
         const val TAG = "HomeVM"
+
+        /** Période entre deux rafraîchissements du jour courant (3 min). */
+        const val REFRESH_TODAY_INTERVAL_MS = 3 * 60_000L
     }
 }
