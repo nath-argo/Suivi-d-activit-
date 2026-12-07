@@ -1,8 +1,17 @@
 # Suivi d'activité — APK V0.2.6 (Activités, synchro auto, détail dynamique)
 
-APK debug construit depuis la branche [`livrable-1`](https://github.com/nath-argo/Suivi-d-activit-/tree/livrable-1) (PR #1).
+APK construit depuis la branche [`livrable-1`](https://github.com/nath-argo/Suivi-d-activit-/tree/livrable-1) (PR #1).
 
-## Contenu V0.2.6 (0.2.6-v0, versionCode 9) — dernière version
+## Contenu V0.2.6b — APK allégé (0.2.6-v0, versionCode 9) — À INSTALLER EN PRIORITÉ
+
+1. Télécharger [Suivi-V0.2.6-release.apk](https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V0.2.6-release.apk) — **3,9 Mo** (au lieu de 67 Mo)
+2. L'ouvrir sur le téléphone — s'installe par-dessus les versions 0.2.x (même signature, données conservées)
+
+- **Règle l'erreur « problème lors de l'analyse du package » / blocage Play Protect** : l'APK debug de 67 Mo dépassait les limites du scan ; la version release est minifiée (R8) et 17× plus légère.
+- **Écran Sources aligné sur Santé Connect** : totaux **par journée** (minuit local), calculés par l'API d'agrégation de Santé Connect (même fusion des enregistrements qui se chevauchent que l'app Santé Connect) — flèches ←/→ pour changer de jour, « Revenir à aujourd'hui ».
+
+## Contenu V0.2.6 (0.2.6-v0, versionCode 9) — version debug lourde
+
 
 1. Télécharger [Suivi-V0.2.6-debug.apk](https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V0.2.6-debug.apk)
 2. L'ouvrir sur le téléphone (Android 9 / API 28 minimum) — s'installe par-dessus (versionCode 9)
