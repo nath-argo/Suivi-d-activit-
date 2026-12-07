@@ -10,7 +10,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -230,8 +229,6 @@ fun SuiviApp() {
                     // prévisualisation de l'écran voisin (bords visibles).
                     HorizontalPager(
                         state = pagerState,
-                        contentPadding = PaddingValues(horizontal = 32.dp),
-                        pageSpacing = 12.dp,
                         modifier = Modifier.fillMaxSize(),
                     ) { page ->
                         if (page == 0) {
