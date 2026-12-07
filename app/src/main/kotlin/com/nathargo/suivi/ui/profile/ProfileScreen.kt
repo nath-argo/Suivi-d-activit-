@@ -1,6 +1,7 @@
 package com.nathargo.suivi.ui.profile
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -57,10 +58,12 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.health.connect.client.PermissionController
 import com.nathargo.suivi.data.db.BodyMeasurementEntity
+import com.nathargo.suivi.domain.format.DecimalInput
 import com.nathargo.suivi.domain.model.Sex
 import com.nathargo.suivi.log.SuiviLog
 import java.time.Instant
@@ -459,6 +462,12 @@ private fun HistorySection(
 /** Section profil compacte : âge et sexe seulement (poids/taille viennent des mesures). */
 @Composable
 private fun ProfileSection(state: ProfileFormState, viewModel: ProfileViewModel) {
+    val context = LocalContext.current
+    val contactsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) viewModel.importAgeFromPhone() else viewModel.onPhoneProfilePermissionDenied()
+    }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Profil", style = MaterialTheme.typography.titleSmall)
@@ -469,6 +478,28 @@ private fun ProfileSection(state: ProfileFormState, viewModel: ProfileViewModel)
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            Text(
+                "Santé Connect n'expose pas la date de naissance : importez l'âge " +
+                    "depuis le profil du téléphone ou saisissez-le.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = {
+                    val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                        context,
+                        android.Manifest.permission.READ_CONTACTS,
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                        viewModel.importAgeFromPhone()
+                    } else {
+                        contactsLauncher.launch(android.Manifest.permission.READ_CONTACTS)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Importer l'âge depuis le profil du téléphone")
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = state.sex == Sex.MALE,
@@ -488,6 +519,31 @@ private fun ProfileSection(state: ProfileFormState, viewModel: ProfileViewModel)
     }
 }
 
+/**
+ * Champ de mesure au format imposé « 24,5 » : rouge + message dès qu'un
+ * caractère interdit (point, espace…) est saisi ; l'enregistrement est bloqué.
+ */
+@Composable
+private fun DecimalField(
+    value: String,
+    label: String,
+    onValueChange: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = true,
+        isError = DecimalInput.hasForbiddenCharacters(value),
+        supportingText = if (DecimalInput.hasForbiddenCharacters(value)) {
+            { Text("Format : 24,5 (virgule décimale)", color = MaterialTheme.colorScheme.error) }
+        } else {
+            null
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
 /** Dialog d'ajout/édition : date et heure modifiables + mesures. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -500,6 +556,14 @@ private fun EntryDialog(
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     val instant = Instant.ofEpochMilli(draft.timestampMillis).atZone(ZoneId.systemDefault())
+    val formatInvalid = listOf(
+        draft.weightKg,
+        draft.heightCm,
+        draft.bodyFatPercent,
+        draft.musclePercent,
+        draft.boneMassKg,
+        draft.waterPercent,
+    ).any { DecimalInput.hasForbiddenCharacters(it) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -519,52 +583,50 @@ private fun EntryDialog(
                         Text("  ${hourFormat.format(instant)}")
                     }
                 }
-                OutlinedTextField(
+                DecimalField(
                     value = draft.weightKg,
+                    label = "Poids (kg)",
                     onValueChange = { value -> onDraftChange { it.copy(weightKg = value) } },
-                    label = { Text("Poids (kg)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                DecimalField(
                     value = draft.heightCm,
+                    label = "Taille (cm)",
                     onValueChange = { value -> onDraftChange { it.copy(heightCm = value) } },
-                    label = { Text("Taille (cm)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                DecimalField(
                     value = draft.bodyFatPercent,
+                    label = "% de masse grasse",
                     onValueChange = { value -> onDraftChange { it.copy(bodyFatPercent = value) } },
-                    label = { Text("% de masse grasse") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                DecimalField(
                     value = draft.musclePercent,
+                    label = "% de masse musculaire",
                     onValueChange = { value -> onDraftChange { it.copy(musclePercent = value) } },
-                    label = { Text("% de masse musculaire") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                DecimalField(
                     value = draft.boneMassKg,
+                    label = "Masse osseuse (kg)",
                     onValueChange = { value -> onDraftChange { it.copy(boneMassKg = value) } },
-                    label = { Text("Masse osseuse (kg)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                DecimalField(
                     value = draft.waterPercent,
+                    label = "% d'eau",
                     onValueChange = { value -> onDraftChange { it.copy(waterPercent = value) } },
-                    label = { Text("% d'eau") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
                 )
+                if (formatInvalid) {
+                    Text(
+                        "Format refusé : chiffres et virgule décimale uniquement (ex. 24,5) — sans point ni espace.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(draft) }) { Text("Enregistrer") }
+            TextButton(
+                onClick = { onSave(draft) },
+                enabled = !formatInvalid,
+            ) { Text("Enregistrer") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Annuler") }

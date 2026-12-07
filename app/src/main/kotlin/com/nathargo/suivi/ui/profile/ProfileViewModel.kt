@@ -5,7 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.nathargo.suivi.data.body.BodyCompositionRepository
 import com.nathargo.suivi.data.db.BodyMeasurementEntity
 import com.nathargo.suivi.data.healthconnect.HealthConnectRepository
+import com.nathargo.suivi.data.profile.PhoneProfileDataSource
 import com.nathargo.suivi.data.profile.ProfileRepository
+import com.nathargo.suivi.domain.format.DecimalInput
 import com.nathargo.suivi.domain.model.Profile
 import com.nathargo.suivi.domain.model.Sex
 import com.nathargo.suivi.log.SuiviLog
@@ -56,6 +58,7 @@ class ProfileViewModel @Inject constructor(
     private val profileRepository: ProfileRepository,
     private val bodyCompositionRepository: BodyCompositionRepository,
     private val healthConnectRepository: HealthConnectRepository,
+    private val phoneProfileDataSource: PhoneProfileDataSource,
 ) : ViewModel() {
 
     private val form = MutableStateFlow(ProfileFormState())
@@ -195,6 +198,34 @@ class ProfileViewModel @Inject constructor(
 
     fun onSexChange(sex: Sex) = form.update { it.copy(sex = sex, saved = false) }
 
+    /**
+     * Âge depuis le profil du téléphone (ContactsContract.Profile) — Santé
+     * Connect n'expose aucune date de naissance. Calcul approximé sur l'année.
+     */
+    fun importAgeFromPhone() {
+        val birthYear = phoneProfileDataSource.birthYear()
+        if (birthYear == null) {
+            form.update {
+                it.copy(
+                    error = "Date de naissance absente du profil du téléphone : saisissez votre âge.",
+                    saved = false,
+                )
+            }
+            return
+        }
+        val age = java.time.LocalDate.now().year - birthYear
+        form.update {
+            it.copy(ageYears = age.coerceAtLeast(0).toString(), saved = false, error = null)
+        }
+    }
+
+    fun onPhoneProfilePermissionDenied() = form.update {
+        it.copy(
+            error = "Permission Contacts refusée : l'âge ne peut pas être importé du téléphone.",
+            saved = false,
+        )
+    }
+
     fun save() {
         val current = form.value
         viewModelScope.launch {
@@ -258,6 +289,19 @@ class ProfileViewModel @Inject constructor(
      */
     fun saveEntry(draft: EntryDraft) {
         val timestamp = draft.timestampMillis
+        val fields = listOf(
+            draft.weightKg,
+            draft.heightCm,
+            draft.bodyFatPercent,
+            draft.musclePercent,
+            draft.boneMassKg,
+            draft.waterPercent,
+        )
+        if (fields.any { DecimalInput.hasForbiddenCharacters(it) }) {
+            entryNote.value =
+                "Format refusé : chiffres et virgule décimale uniquement (ex. 24,5) — sans point ni espace."
+            return
+        }
         val weight = parse(draft.weightKg)
         val height = parse(draft.heightCm)
         val bodyFat = parse(draft.bodyFatPercent)
@@ -417,13 +461,13 @@ class ProfileViewModel @Inject constructor(
         value = transform(value)
     }
 
-    private fun parse(value: String): Double? =
-        value.replace(',', '.').trim().toDoubleOrNull()
+    private fun parse(value: String): Double? = DecimalInput.parse(value)
 
+    /** Affichage au format app : virgule décimale (cf. DecimalInput). */
     private fun format(value: Double?): String = when {
         value == null -> ""
         value == value.toLong().toDouble() -> value.toLong().toString()
-        else -> value.toString()
+        else -> value.toString().replace('.', ',')
     }
 
     private companion object {
