@@ -57,6 +57,9 @@ Chaîne réelle : Decathlon Coach / Outdoor / Kiprun Pacer → **Decathlon Hub**
 Malgré la synchro, HC ne reçoit pas d'enregistrements signés Decathlon : tout arrive agrégé sous
 provenance Google.
 
+**Observation confirmée (déc. 2026)** : Decathlon Hub n'écrit **pas** directement dans Health
+Connect ; il n'interagit qu'avec Google Health / Google Fit. Voir docs/observations-sources.md.
+
 Conséquences :
 - La priorité par dataOrigin seule ne suffit pas. Triage en deux temps : type d'enregistrement +
   métadonnées (nom de session, type d'exercice, présence GPS/fréquence cardiaque, plages horaires),
@@ -220,6 +223,14 @@ Placées en V3 ; peuvent être avancées en V2 si l'écran de détail d'activit�
 
 - Charge hebdomadaire/mensuelle par filtre (heures par sport, heures actives, distances courues/marchées).
 - Appareils connectés : bracelet (Fitbit Air), montre sport (Kiprun Race 500).
+  Le Fitbit Air passe par Google Health (pas d'écriture directe dans HC) :
+  intégration à définir à la réception — pistes : **tuile BPM** (FC du jour /
+  repos) et **onglet Santé** (BPM, SpO2, respiration, sommeil…) alimentés
+  par ce que Google écrit effectivement dans HC (cartographier à l'écran
+  Sources, jamais d'hypothèse). Voir docs/observations-sources.md.
+- Retrait de Google Fit : possible uniquement si l'app compte de manière
+  **fiable** pas, distance et calories de la marche quotidienne + BMR
+  (décision utilisateur) ; sinon Google Fit reste référence du triage D10.
 - Objectifs personnalisés, extensions VO2max/allure, enregistrement GPS propre si utile
   (avec les règles batterie du §6.3), et toute évolution définie après retour d'usage.
 
