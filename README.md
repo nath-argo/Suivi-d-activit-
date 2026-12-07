@@ -5,6 +5,26 @@ l'installation depuis cette source ; Play Protect peut afficher
 « Problème lors de l'analyse du package » juste après l'installation :
 ce message disparaît de lui-même une fois l'analyse terminée.
 
+## Suivi-V1.15-beta-build.apk (versionCode 28)
+
+SHA-256 : `b678a3e8eb2c28f1e0f51efc0392cc6ff89d06a1c4a35dbae3388039b1073a31`
+
+Contenu du cycle (listes exhaustives + pull-to-refresh + fiches) :
+
+- **Chaque donnée compilée conservée a sa ligne** (onglets de détail, du plus
+  récent au plus ancien) : en **Énergie**, les kcal nettes de chaque lap de
+  marche apparaissent sous les séances ; en **Distance**, les km de chaque lap
+  de marche apparaissent aussi ; en **Pas**, tous les laps (même quelques pas).
+- **Tirer vers le bas pour actualiser** restauré sur la page Activités :
+  l'accueil utilise désormais le composant partagé identique aux autres pages.
+- **Fiche d'activité** : les pas ne sont plus affichés pour les entraînements
+  hors marche/randonnée (comptage doublonnant le podomètre, moins fiable que
+  distance/vitesse) ; distance, calories, vitesse et allure restent affichés.
+
+### Vérification
+
+145 tests unitaires verts · `apksigner verify` OK ·
+`aapt2 dump badging` : versionCode='28' versionName='1.15-beta'
 ## Suivi-V1.14-beta-build.apk (versionCode 27)
 
 SHA-256 : `331716f4df92e8341d6f3204527c6978a5c2abaf1d34905f2acc2dcb16fadf55`
