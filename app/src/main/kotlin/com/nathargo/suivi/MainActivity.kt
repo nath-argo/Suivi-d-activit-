@@ -1,6 +1,7 @@
 package com.nathargo.suivi
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -117,7 +118,9 @@ private object Destinations {
     const val LICENCES = "licences"
 
     fun detail(metric: String) = "detail/$metric"
-    fun activity(sessionId: String) = "activity/$sessionId"
+
+    /** Encodage des ids composés (LAP|début|fin) pour la route de navigation. */
+    fun activity(sessionId: String) = "activity/${Uri.encode(sessionId)}"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

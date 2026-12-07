@@ -432,7 +432,9 @@ class HomeViewModel @Inject constructor(
                 TodayActivityRow(
                     label = "Marche",
                     typeName = "WALKING",
-                    sessionId = null,
+                    // Lap cliquable : la fiche (uid LAP|début|fin) reconstruit
+                    // le lap et porte la correction manuelle.
+                    sessionId = "LAP|${lap.startMillis}|${lap.endMillis}",
                     timeText = "%s → %s".format(
                         Locale.FRANCE,
                         timeFormatter.format(Instant.ofEpochMilli(startMillis).atZone(zone)),
@@ -511,31 +513,6 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { syncManager.syncNow() }
                 .onFailure { SuiviLog.e(TAG, "synchro manuelle impossible", it) }
-        }
-    }
-
-    /** Enregistre une correction manuelle : la ligne est recalculée par la formule. */
-    fun saveActivityOverride(uid: String, startMillis: Long, endMillis: Long, distanceKm: Double?) {
-        viewModelScope.launch {
-            runCatching {
-                val day = Instant.ofEpochMilli(startMillis).atZone(ZoneId.systemDefault()).toLocalDate()
-                val existing = manualOverrideRepository.observeDay(day).firstOrNull()?.get(uid)
-                manualOverrideRepository.save(
-                    uid = uid,
-                    day = day,
-                    startMillis = startMillis,
-                    endMillis = endMillis,
-                    distanceKm = distanceKm ?: existing?.distanceKm ?: 0.0,
-                )
-            }.onFailure { SuiviLog.e(TAG, "correction d'activité impossible", it) }
-        }
-    }
-
-    /** Supprime la correction : la ligne revient aux données importées. */
-    fun clearActivityOverride(uid: String) {
-        viewModelScope.launch {
-            runCatching { manualOverrideRepository.delete(uid) }
-                .onFailure { SuiviLog.e(TAG, "suppression de correction impossible", it) }
         }
     }
 

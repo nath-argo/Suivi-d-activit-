@@ -338,6 +338,25 @@ Implémenté (en attente de validation utilisateur pour la formule) :
     plus que le repère 0,5) et n'est jamais actif aux vitesses usuelles
     (4,5 km/h → 0,52 ; 6 km/h → 0,64 ; 2 km/h → 0,92 kcal/km/kg).
 
+### V1.21 — correction dans la fiche d'activité et déduplication des séances
+
+Retour utilisateur sur V1.20 :
+
+- **Le « Corriger » quitte les listes** (accueil, onglets) : chaque ligne est
+  cliquable vers la fiche d'activité — séances Health Connect comme laps de
+  marche du quotidien (nouvelle fiche « lap », même pipeline StepLaps). La
+  correction (heure début/fin, distance) se fait dans la fiche ; les lignes
+  des indicateurs (calories, distance, pas) reflètent les valeurs corrigées
+  et les kcal recalculées (fonctions pures, persistées dans
+  `activity_overrides`, réversibles).
+- **Déduplication des séances importées** (constat : 3 lignes commençant à
+  15:29 pour un seul entraînement, écrites par des applications différentes) :
+  règle pure `SessionDeduplication` — deux séances se chevauchant sur ≥ 50 %
+  de la plus courte sont le même événement ; on conserve la plus longue,
+  puis la plus fiable (hiérarchie des sources), déterminisme par id. Jamais
+  de fusion de valeurs ; l'import reste idempotent, le journal de synchro
+  conserve tout le brut.
+
 ### Rappel des reports antérieurs (déjà consignés)
 
 - Test de fusion des pas (D8) : en attente du retour appareil →

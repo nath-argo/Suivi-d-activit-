@@ -207,32 +207,6 @@ class DetailViewModel @Inject constructor(
         return true
     }
 
-    /** Enregistre une correction manuelle : la ligne est recalculée par la formule. */
-    fun saveActivityOverride(uid: String, startMillis: Long, endMillis: Long, distanceKm: Double?) {
-        viewModelScope.launch {
-            runCatching {
-                val day = java.time.Instant.ofEpochMilli(startMillis)
-                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-                val existing = manualOverrideRepository.observeDay(day).firstOrNull()?.get(uid)
-                manualOverrideRepository.save(
-                    uid = uid,
-                    day = day,
-                    startMillis = startMillis,
-                    endMillis = endMillis,
-                    distanceKm = distanceKm ?: existing?.distanceKm ?: 0.0,
-                )
-            }.onFailure { SuiviLog.e(TAG, "correction d'activité impossible", it) }
-        }
-    }
-
-    /** Supprime la correction : la ligne revient aux données importées. */
-    fun clearActivityOverride(uid: String) {
-        viewModelScope.launch {
-            runCatching { manualOverrideRepository.delete(uid) }
-                .onFailure { SuiviLog.e(TAG, "suppression de correction impossible", it) }
-        }
-    }
-
     private val uiStateFlow = navState.flatMapLatest { nav ->
         val range = nav.period.range(nav.anchor)
         val resultsFlow = dailyResultsRepository.observeRange(range.start, range.endInclusive)

@@ -65,7 +65,6 @@ import com.nathargo.suivi.domain.history.CalendarGrid
 import com.nathargo.suivi.domain.history.Period
 import com.nathargo.suivi.domain.history.StatMetric
 import com.nathargo.suivi.domain.history.StatsAggregation
-import com.nathargo.suivi.ui.common.ActivityEditDialog
 import com.nathargo.suivi.ui.common.SyncPullToRefresh
 import java.time.Instant
 import java.time.LocalDate
@@ -337,14 +336,7 @@ fun DetailScreen(
         }
 
         if (state.dayDetail != null) {
-            item {
-                DaySourcesCard(
-                    state = state,
-                    onOpenActivity = onOpenActivity,
-                    onSaveOverride = viewModel::saveActivityOverride,
-                    onClearOverride = viewModel::clearActivityOverride,
-                )
-            }
+            item { DaySourcesCard(state = state, onOpenActivity = onOpenActivity) }
         } else if (state.dayRows.isNotEmpty()) {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
@@ -523,8 +515,6 @@ private fun CalendarDayBubble(
 private fun DaySourcesCard(
     state: DetailUiState,
     onOpenActivity: (String) -> Unit,
-    onSaveOverride: (uid: String, startMillis: Long, endMillis: Long, distanceKm: Double?) -> Unit,
-    onClearOverride: (uid: String) -> Unit,
 ) {
     val dayDetail = state.dayDetail ?: return
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -536,9 +526,6 @@ private fun DaySourcesCard(
                 style = MaterialTheme.typography.titleSmall,
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-
-            // Correction manuelle : une ligne à la fois (laps comme séances).
-            var editingEntry by remember { mutableStateOf<DetailEntry?>(null) }
 
             when (state.metric) {
                 StatMetric.STEPS -> {
@@ -554,11 +541,6 @@ private fun DaySourcesCard(
                                     detail = session.timeRangeText + " · " + session.valueText,
                                     clickableId = session.sessionId,
                                     isSport = session.type.isSport,
-                                    editUid = session.overrideUid,
-                                    edited = session.edited,
-                                    editStart = session.startMillis,
-                                    editEnd = session.endMillis,
-                                    editDistanceKm = session.distanceKm,
                                 ),
                             )
                         }
@@ -570,13 +552,9 @@ private fun DaySourcesCard(
                                         startMillis = lap.startMillis,
                                         label = formatTimeRange(lap.startMillis, lap.endMillis),
                                         detail = "%,d pas".format(Locale.FRANCE, lap.steps),
-                                        clickableId = lap.linkedSessionId,
+                                        // Lap libre cliquable : fiche du lap (correction).
+                                        clickableId = lap.linkedSessionId ?: lap.overrideUid,
                                         isSport = false,
-                                        editUid = lap.overrideUid,
-                                        edited = lap.edited,
-                                        editStart = lap.startMillis,
-                                        editEnd = lap.endMillis,
-                                        editDistanceKm = lap.distanceKm,
                                     ),
                                 )
                             }
@@ -600,12 +578,6 @@ private fun DaySourcesCard(
                             clickable = entry.clickableId != null,
                             onClick = { entry.clickableId?.let(onOpenActivity) },
                         )
-                        entry.editUid?.let { uid ->
-                            EditLine(
-                                edited = entry.edited,
-                                onClick = { editingEntry = entry },
-                            )
-                        }
                     }
                     if (entries.isNotEmpty()) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
@@ -654,11 +626,6 @@ private fun DaySourcesCard(
                                     detail = session.timeRangeText + " · " + session.valueText,
                                     clickableId = session.sessionId,
                                     isSport = session.type.isSport,
-                                    editUid = session.overrideUid,
-                                    edited = session.edited,
-                                    editStart = session.startMillis,
-                                    editEnd = session.endMillis,
-                                    editDistanceKm = session.distanceKm,
                                 ),
                             )
                         }
@@ -689,13 +656,9 @@ private fun DaySourcesCard(
                                         startMillis = lap.startMillis,
                                         label = formatTimeRange(lap.startMillis, lap.endMillis),
                                         detail = valueText,
-                                        clickableId = lap.linkedSessionId,
+                                        // Lap libre cliquable : fiche du lap (correction).
+                                        clickableId = lap.linkedSessionId ?: lap.overrideUid,
                                         isSport = false,
-                                        editUid = lap.overrideUid,
-                                        edited = lap.edited,
-                                        editStart = lap.startMillis,
-                                        editEnd = lap.endMillis,
-                                        editDistanceKm = lap.distanceKm,
                                     ),
                                 )
                             }
@@ -711,12 +674,6 @@ private fun DaySourcesCard(
                             clickable = entry.clickableId != null,
                             onClick = { entry.clickableId?.let(onOpenActivity) },
                         )
-                        entry.editUid?.let { uid ->
-                            EditLine(
-                                edited = entry.edited,
-                                onClick = { editingEntry = entry },
-                            )
-                        }
                     }
                     if (entries.isEmpty() && referenceText == null) {
                         Text(
@@ -735,29 +692,7 @@ private fun DaySourcesCard(
                         )
                     }
                 }
-            }
-
-            editingEntry?.let { entry ->
-                ActivityEditDialog(
-                    title = entry.label,
-                    initialStartMillis = entry.editStart,
-                    initialEndMillis = entry.editEnd,
-                    initialDistanceKm = entry.editDistanceKm,
-                    hasOverride = entry.edited,
-                    onSave = { startMillis, endMillis, distanceKm ->
-                        entry.editUid?.let { uid ->
-                            onSaveOverride(uid, startMillis, endMillis, distanceKm)
-                        }
-                        editingEntry = null
-                    },
-                    onDelete = {
-                        entry.editUid?.let(onClearOverride)
-                        editingEntry = null
-                    },
-                    onDismiss = { editingEntry = null },
-                )
-            }
-        }
+            }        }
     }
 }
 
@@ -768,25 +703,8 @@ private data class DetailEntry(
     val detail: String,
     val clickableId: String?,
     val isSport: Boolean,
-    val editUid: String? = null,
-    val edited: Boolean = false,
-    val editStart: Long = 0L,
-    val editEnd: Long = 0L,
-    val editDistanceKm: Double = 0.0,
 )
 
-/** Accès à la correction manuelle d'une ligne (V1.20) ; état courant signalé. */
-@Composable
-private fun EditLine(edited: Boolean, onClick: () -> Unit) {
-    Text(
-        if (edited) "Corrigée — modifier" else "Corriger",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier
-            .padding(top = 2.dp)
-            .clickable(onClick = onClick),
-    )
-}
 
 @Composable
 private fun SessionLine(

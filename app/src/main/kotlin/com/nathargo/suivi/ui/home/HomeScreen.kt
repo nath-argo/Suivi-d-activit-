@@ -60,7 +60,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nathargo.suivi.data.steps.StepSensorState
 import com.nathargo.suivi.domain.activity.ActivityType
 import com.nathargo.suivi.log.SuiviLog
-import com.nathargo.suivi.ui.common.ActivityEditDialog
 import com.nathargo.suivi.ui.common.DistanceIcon
 import com.nathargo.suivi.ui.common.IndicatorIcons
 import com.nathargo.suivi.ui.common.SyncPullToRefresh
@@ -163,8 +162,6 @@ fun HomeScreen(
         TodayActivitiesCard(
             activities = state.todayActivities,
             onOpenActivity = onOpenActivity,
-            onSaveOverride = viewModel::saveActivityOverride,
-            onClearOverride = viewModel::clearActivityOverride,
         )
     }
 
@@ -256,10 +253,7 @@ fun HomeScreen(
 private fun TodayActivitiesCard(
     activities: List<TodayActivityRow>,
     onOpenActivity: (String) -> Unit,
-    onSaveOverride: (uid: String, startMillis: Long, endMillis: Long, distanceKm: Double?) -> Unit,
-    onClearOverride: (uid: String) -> Unit,
 ) {
-    var editing by remember { mutableStateOf<TodayActivityRow?>(null) }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
@@ -341,33 +335,8 @@ private fun TodayActivitiesCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                // Correction manuelle : crayon sur chaque ligne modifiable.
-                activity.overrideUid?.let { uid ->
-                    Text(
-                        "Corriger",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .clickable { editing = activity },
-                    )
-                }
             }
         }
-    }
-    editing?.let { row ->
-        ActivityEditDialog(
-            title = row.label + " · " + row.timeText,
-            initialStartMillis = row.startMillis,
-            initialEndMillis = row.endMillis,
-            initialDistanceKm = row.distanceKm,
-            hasOverride = row.edited,
-            onSave = { start, end, distance ->
-                row.overrideUid?.let { uid -> onSaveOverride(uid, start, end, distance) }
-            },
-            onDelete = { row.overrideUid?.let(onClearOverride) },
-            onDismiss = { editing = null },
-        )
     }
 }
 
