@@ -593,9 +593,30 @@ private fun DaySourcesCard(
                             onClick = {},
                         )
                     }
-                    if (dayDetail.sessions.isEmpty() && dayDetail.phoneWalkText == null &&
-                        (state.metric == StatMetric.STEPS && dayDetail.laps.isEmpty())
-                    ) {
+                    // Laps de marche pour calories et distance : chaque lap
+                    // listé correspond aux barres du graphique du jour.
+                    if (state.metric != StatMetric.STEPS && dayDetail.laps.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        dayDetail.laps.forEach { lap ->
+                            val detail = buildString {
+                                append(formatTimeRange(lap.startMillis, lap.endMillis))
+                                if (lap.steps > 0) append(" · %,d pas".format(Locale.FRANCE, lap.steps))
+                                if (lap.distanceKm > 0.0) {
+                                    append(" · %.2f km".format(Locale.FRANCE, lap.distanceKm))
+                                    if (!lap.distanceMeasured) append(" (est.)")
+                                }
+                                if (lap.netKcal > 0.0) append(" · %.0f kcal nettes".format(Locale.FRANCE, lap.netKcal))
+                            }
+                            SessionLine(
+                                label = "Marche",
+                                detail = detail,
+                                highlight = false,
+                                clickable = false,
+                                onClick = {},
+                            )
+                        }
+                    }
+                    if (dayDetail.sessions.isEmpty() && dayDetail.phoneWalkText == null) {
                         Text(
                             "Aucune donnée détaillée pour ce jour.",
                             style = MaterialTheme.typography.bodySmall,
