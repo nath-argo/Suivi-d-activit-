@@ -19,6 +19,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.OutlinedButton
@@ -172,8 +173,8 @@ fun HomeScreen(
         item {
             SportDaysCard(
                 sportDays = state.sportDays,
-                dayLabels = state.sportDayLabels,
-                onClick = { onOpenDetail("CALORIES_ACTIVE_GROSS") },
+                activities = state.sportWeekActivities,
+                onOpenActivity = onOpenActivity,
             )
         }
 
@@ -239,7 +240,10 @@ private fun TodayActivitiesCard(
                 )
                 return@Column
             }
-            activities.forEach { activity ->
+            activities.forEachIndexed { index, activity ->
+                if (index > 0) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -249,7 +253,8 @@ private fun TodayActivitiesCard(
                             } else {
                                 Modifier
                             },
-                        ),
+                        )
+                        .padding(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -288,17 +293,18 @@ private fun TodayActivitiesCard(
     }
 }
 
-/** Tuile « sport de la semaine » : jours d'entraînement hors marche et randonnée (lun → dim). */
+/**
+ * Carte « Sport cette semaine » : liste des séances sportives (hors marche
+ * et randonnée) de la semaine, avec type, jour, horaire, distance, calories.
+ */
 @Composable
 private fun SportDaysCard(
     sportDays: Int,
-    dayLabels: List<String>,
-    onClick: () -> Unit,
+    activities: List<SportWeekRow>,
+    onOpenActivity: (String) -> Unit,
 ) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -307,14 +313,56 @@ private fun SportDaysCard(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Sport cette semaine", style = MaterialTheme.typography.labelLarge)
             Text(
-                "$sportDays j / 7",
-                style = MaterialTheme.typography.headlineMedium,
-            )
-            val labels = if (dayLabels.isEmpty()) "aucune séance synchronisée" else dayLabels.joinToString(", ")
-            Text(
-                labels + " · hors marche et randonnée",
+                "$sportDays jour(x) · hors marche et randonnée",
                 style = MaterialTheme.typography.bodySmall,
             )
+            if (activities.isEmpty()) {
+                Text(
+                    "Aucune séance synchronisée cette semaine.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                activities.forEachIndexed { index, activity ->
+                    if (index > 0) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenActivity(activity.sessionId) }
+                            .padding(vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                activity.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                activity.dayLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        val parts = buildList {
+                            add(activity.timeText)
+                            if (activity.distanceKm > 0.0) add("%.2f km".format(Locale.FRANCE, activity.distanceKm))
+                            if (activity.kcal > 0.0) add("%.0f kcal".format(Locale.FRANCE, activity.kcal))
+                            if (activity.steps > 0) add("%,d pas".format(Locale.FRANCE, activity.steps))
+                        }
+                        Text(
+                            parts.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
     }
 }

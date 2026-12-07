@@ -52,6 +52,8 @@ data class HomeUiState(
     /** Jours de sport (hors marche / randonnée) de la semaine en cours, lundi → dimanche. */
     val sportDays: Int = 0,
     val sportDayLabels: List<String> = emptyList(),
+    /** Séances sportives de la semaine (hors marche / randonnée), chronologiques. */
+    val sportWeekActivities: List<SportWeekRow> = emptyList(),
     /** Activités de la journée (marche quotidienne incluse), sous les tuiles. */
     val todayActivities: List<TodayActivityRow> = emptyList(),
 )
@@ -72,6 +74,20 @@ data class TodayActivityRow(
     val isSport: Boolean,
     /** Vrai si la ligne est une estimation téléphone (marche quotidienne). */
     val estimated: Boolean,
+)
+
+/**
+ * Une séance sportive de la semaine (hors marche / randonnée) listée dans
+ * la carte « Sport cette semaine » : type, jour, horaire, distance, calories.
+ */
+data class SportWeekRow(
+    val sessionId: String,
+    val label: String,
+    val dayLabel: String,
+    val timeText: String,
+    val distanceKm: Double,
+    val kcal: Double,
+    val steps: Int,
 )
 
 @HiltViewModel
@@ -143,6 +159,30 @@ class HomeViewModel @Inject constructor(
             )
         }
         val dayFormatter = DateTimeFormatter.ofPattern("EEE d", Locale.FRANCE)
+        val sessionFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.FRANCE)
+        val zone = ZoneId.systemDefault()
+        val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
+        val sportWeekActivities = sessions
+            .filter { activitySessionRepository.typeOf(it).isSport }
+            .sortedBy { it.startMillis }
+            .map { session ->
+                val type = activitySessionRepository.typeOf(session)
+                val start = Instant.ofEpochMilli(session.startMillis).atZone(zone)
+                val end = Instant.ofEpochMilli(session.endMillis).atZone(zone)
+                SportWeekRow(
+                    sessionId = session.id,
+                    label = session.title.takeIf { it.isNotBlank() } ?: type.label,
+                    dayLabel = sessionFormatter.format(start),
+                    timeText = "%s → %s".format(
+                        Locale.FRANCE,
+                        timeFormatter.format(start),
+                        timeFormatter.format(end),
+                    ),
+                    distanceKm = session.distanceKm,
+                    kcal = session.activeKcal.takeIf { it > 0.0 } ?: session.totalKcal,
+                    steps = session.steps,
+                )
+            }
         HomeUiState(
             todayActivities = buildTodayActivities(todayResult, profile, sessions),
             profile = profile,
@@ -156,6 +196,7 @@ class HomeViewModel @Inject constructor(
                 .distinct()
                 .sorted()
                 .map(dayFormatter::format),
+            sportWeekActivities = sportWeekActivities,
         )
     }.stateIn(
         scope = viewModelScope,
