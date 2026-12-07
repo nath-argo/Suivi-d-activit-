@@ -308,7 +308,7 @@ fun DetailScreen(
                         }
                     }
                     Text(
-                        provenanceText(state.metric, state.provenances),
+                        "Provenances : " + state.provenances.ifEmpty { setOf("aucune donnée") }.joinToString(", "),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -593,29 +593,6 @@ private fun DaySourcesCard(
                             onClick = {},
                         )
                     }
-                    // Laps de marche pour calories et distance : chaque lap
-                    // listé correspond aux barres du graphique du jour.
-                    if (state.metric != StatMetric.STEPS && dayDetail.laps.isNotEmpty()) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                        dayDetail.laps.forEach { lap ->
-                            val detail = buildString {
-                                append(formatTimeRange(lap.startMillis, lap.endMillis))
-                                if (lap.steps > 0) append(" · %,d pas".format(Locale.FRANCE, lap.steps))
-                                if (lap.distanceKm > 0.0) {
-                                    append(" · %.2f km".format(Locale.FRANCE, lap.distanceKm))
-                                    if (!lap.distanceMeasured) append(" (est.)")
-                                }
-                                if (lap.netKcal > 0.0) append(" · %.0f kcal nettes".format(Locale.FRANCE, lap.netKcal))
-                            }
-                            SessionLine(
-                                label = "Marche",
-                                detail = detail,
-                                highlight = false,
-                                clickable = false,
-                                onClick = {},
-                            )
-                        }
-                    }
                     if (dayDetail.sessions.isEmpty() && dayDetail.phoneWalkText == null) {
                         Text(
                             "Aucune donnée détaillée pour ce jour.",
@@ -674,19 +651,6 @@ private fun SessionLine(
 /** dataOrigin Health Connect → libellé d'application (cf. OriginLabels). */
 internal fun originLabel(packageName: String): String =
     com.nathargo.suivi.ui.common.OriginLabels.label(packageName)
-
-/** Ligne de provenance : pour les calories, le chiffre affiché est le calcul de l'app (R5). */
-private fun provenanceText(metric: StatMetric, provenances: Set<String>): String {
-    val origins = provenances.ifEmpty { setOf("aucune donnée") }.joinToString(", ")
-    return if (metric == StatMetric.CALORIES_TOTAL ||
-        metric == StatMetric.CALORIES_ACTIVE_NET ||
-        metric == StatMetric.CALORIES_ACTIVE_GROSS
-    ) {
-        "Calcul de l'application (règle R5 : BMR + MET, valeur des sources ±20 %) — données brutes : $origins"
-    } else {
-        "Provenances : $origins"
-    }
-}
 
 private fun formatTimeRange(startMillis: Long, endMillis: Long): String {
     val formatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)

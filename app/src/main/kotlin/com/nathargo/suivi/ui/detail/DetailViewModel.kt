@@ -289,10 +289,8 @@ class DetailViewModel @Inject constructor(
         // d'accueil) ; les barres ne sont qu'une répartition. Autres périodes :
         // total et moyenne sur les barres.
         val dayResult = results.firstOrNull()
-        val direct = dayResult?.let { metric.valueOf(it) } ?: 0.0
-        val hourlySum = dayDetail?.hourly?.filter { it.hasData }?.sumOf { it.value } ?: 0.0
         val total = if (nav.period == Period.DAY) {
-            if (direct > 0.0) direct else hourlySum
+            dayResult?.let { metric.valueOf(it) } ?: 0.0
         } else {
             StatsAggregation.total(buckets)
         }
@@ -382,25 +380,30 @@ class DetailViewModel @Inject constructor(
             TimedValue(it.startMillis, it.endMillis, it.value, it.dataOrigin)
         }
 
-        // Vue Jour : le graphique reflète TOUJOURS la couche résultat (règle R5).
-        // - Pas / distance : enregistrements bruts répartis au prorata du temps ;
-        //   un enregistrement couvrant plusieurs créneaux (agrégat d'une source)
-        //   n'est plus porté en bloc par son créneau de début.
-        // - Calories : calcul de l'app — BMR lissé par demi-heure + kcal nettes
-        //   de marche par lap + kcal des séances (règle ±20 %) ; les calories
-        //   publiées par les sources ne servent jamais d'affichage direct.
-        val laps = buildDayLaps(timeline, dayResult, profile)
-
-        val caloriesMetric = metric == StatMetric.CALORIES_TOTAL ||
-            metric == StatMetric.CALORIES_ACTIVE_NET || metric == StatMetric.CALORIES_ACTIVE_GROSS
+        val calorieSpans = timeline?.totalCalorieSpans.orEmpty().ifEmpty { timeline?.activeCalorieSpans.orEmpty() }
         val hourlyRecords = when (metric) {
             StatMetric.STEPS -> toTimed(timeline?.stepSpans.orEmpty())
             StatMetric.DISTANCE_KM -> toTimed(timeline?.distanceSpans.orEmpty())
-            else -> emptyList()
+            else -> toTimed(calorieSpans)
         }
-        var slots = Timeline.timeBucketsDistributed(hourlyRecords, date, zone, slotMinutes = 30)
+        // Calories : les sources publient souvent des plages de plusieurs heures
+        // (Google Fit : 00:00 → 05:00 en un seul enregistrement) — sans
+        // répartition, toute la matinée se concentrait sur la barre de 00:00.
+        // Les créneaux couverts reçoivent leur part au prorata du temps.
+        val caloriesMetric = metric == StatMetric.CALORIES_TOTAL ||
+            metric == StatMetric.CALORIES_ACTIVE_NET || metric == StatMetric.CALORIES_ACTIVE_GROSS
+        var slots = if (caloriesMetric) {
+            Timeline.timeBucketsDistributed(hourlyRecords, date, zone, slotMinutes = 30)
+        } else {
+            Timeline.timeBuckets(hourlyRecords, date, zone, slotMinutes = 30)
+        }
 
-        if (caloriesMetric) {
+        // Calories : BMR lissé par demi-heure (1/48 du jour par créneau écoulé)
+        // ajouté aux barres quand les enregistrements publiés sont des calories
+        // actives (ou absents) — le graphique reflète alors le total tuile.
+        val activeSpansOnly = timeline?.totalCalorieSpans.isNullOrEmpty()
+        val bmrAdded = caloriesMetric && activeSpansOnly && (dayResult?.bmrKcal ?: 0.0) > 0.0
+        if (bmrAdded) {
             val today = LocalDate.now()
             val completed = if (date == today) {
                 com.nathargo.suivi.domain.calories.completedHalfHours(
@@ -411,55 +414,17 @@ class DetailViewModel @Inject constructor(
             }
             // Pour aujourd'hui, dayResult.bmrKcal est déjà proraté par
             // DailyResultsRepository (BMR journalier × créneaux écoulés / 48) :
-            // diviser par les créneaux écoulés redonne exactement BMR / 48 par
-            // demi-heure (jour en cours proraté comme jour passé complet).
+            // diviser par 48 produisait une double proratation (barres =
+            // BMR × (n/48)² au lieu de × n/48). Diviser par les créneaux
+            // écoulés redonne exactement BMR journalier / 48 dans les deux cas
+            // (jour en cours proraté comme jour passé complet).
             val bmrPerSlot = dayResult?.bmrKcal?.div(completed.coerceAtLeast(1).toDouble()) ?: 0.0
-            val base = List(48) { index ->
-                Timeline.SlotBucket(
-                    slot = index,
-                    startMinuteOfDay = index * 30,
-                    value = if (index < completed) bmrPerSlot else 0.0,
-                    hasData = index < completed,
-                )
-            }
-            val lapTimed = laps.map {
-                TimedValue(it.startMillis, it.endMillis, it.netKcal, it.origin)
-            }
-            val weightKg = profile?.weightKg?.takeIf { it > 0.0 }
-            val bmrPerHour = (dayResult?.bmrKcal ?: 0.0) / 24.0
-            val sessionTimed = sessions.map { entity ->
-                val type = runCatching { ActivityType.valueOf(entity.typeName) }
-                    .getOrDefault(ActivityType.OTHER)
-                val kcal = if (weightKg != null) {
-                    Consolidation.effectiveSessionKcal(
-                        Consolidation.SessionInfo(
-                            startMillis = entity.startMillis,
-                            endMillis = entity.endMillis,
-                            type = type,
-                            steps = entity.steps,
-                            distanceKm = entity.distanceKm,
-                            activeKcal = entity.activeKcal,
-                            totalKcal = entity.totalKcal,
-                            origin = entity.dataOrigin,
-                            avgSpeedKmh = entity.avgSpeedKmh,
-                        ),
-                        weightKg,
-                        bmrPerHour,
-                    )
+            slots = slots.mapIndexed { index, bucket ->
+                if (index < completed) {
+                    bucket.copy(value = bucket.value + bmrPerSlot, hasData = true)
                 } else {
-                    entity.activeKcal.takeIf { it > 0.0 } ?: entity.totalKcal
+                    bucket
                 }
-                TimedValue(entity.startMillis, entity.endMillis, kcal, entity.dataOrigin)
-            }.filter { it.value > 0.0 }
-            val lapSlots = Timeline.timeBucketsDistributed(lapTimed, date, zone, slotMinutes = 30)
-            val sessionSlots = Timeline.timeBucketsDistributed(sessionTimed, date, zone, slotMinutes = 30)
-            slots = base.mapIndexed { index, bucket ->
-                Timeline.SlotBucket(
-                    slot = bucket.slot,
-                    startMinuteOfDay = bucket.startMinuteOfDay,
-                    value = bucket.value + lapSlots[index].value + sessionSlots[index].value,
-                    hasData = bucket.hasData || lapSlots[index].hasData || sessionSlots[index].hasData,
-                )
             }
         }
 
@@ -484,11 +449,13 @@ class DetailViewModel @Inject constructor(
         }
 
         val hourlyNote = when {
+            bmrAdded -> "BMR lissé sur 24 h (1/48 par demi-heure écoulée) + calories d'activité."
             hourlyNoteText != null -> hourlyNoteText
-            caloriesMetric -> "Calcul de l'app : BMR lissé (1/48 par demi-heure écoulée) + marche " +
-                "(MET sur la vitesse réelle) + séances (règle ±20 %)."
+            caloriesMetric && !activeSpansOnly -> "Répartition des calories totales publiées par les sources."
             else -> null
         }
+
+        val laps = buildDayLaps(timeline, dayResult, profile)
 
         val sessionRows = sessions
             .filter { entity ->
