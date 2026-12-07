@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.delay
@@ -103,22 +105,7 @@ fun HomeScreen(
             refreshWindow = false
         }
     }
-    PullToRefreshBox(
-        isRefreshing = syncState.running || refreshWindow,
-        onRefresh = {
-            refreshWindow = true
-            viewModel.syncNow()
-        },
-        state = pullState,
-        modifier = Modifier.fillMaxSize(),
-    ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    val dateHeader: @Composable () -> Unit = {
         Text(
             DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE)
                 .format(LocalDate.now())
@@ -126,7 +113,8 @@ fun HomeScreen(
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-
+    }
+    val banners: @Composable () -> Unit = {
         val activityRecognitionGranted = when (state.sensorState) {
             is StepSensorState.Reading -> true
             is StepSensorState.PermissionDenied -> false
@@ -151,7 +139,6 @@ fun HomeScreen(
                 onDismiss = { permissionsRequested = true },
             )
         }
-
         if (state.profile == null) {
             BannerCard(
                 text = "Aucun profil renseigné : calories indisponibles (BMR, brut, net). " +
@@ -161,91 +148,8 @@ fun HomeScreen(
                 onDismiss = null,
             )
         }
-
-        // Tuiles compactes sur une ligne : icône visible, double anneau
-        // (360° = objectif), valeur colorée au centre, objectif en retrait ;
-        // la couleur passe (et un check apparaît) quand l'objectif est atteint.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val stats = state.todayResult
-            val kcal = stats?.totalKcal ?: 0.0
-            val steps = stats?.steps ?: 0
-            val distanceKm = stats?.distanceKm ?: 0.0
-            IndicatorTile(
-                title = "Énergie",
-                value = "%.0f".format(Locale.FRANCE, kcal),
-                objective = state.objectives.dailyKcal.takeIf { it > 0.0 }
-                    ?.let { "/ %.0f".format(Locale.FRANCE, it) },
-                progress = state.objectives.dailyKcal.takeIf { it > 0.0 }
-                    ?.let { (kcal / it).toFloat().coerceIn(0f, 1f) },
-                accent = MaterialTheme.colorScheme.tertiary,
-                container = MaterialTheme.colorScheme.tertiaryContainer,
-                onContainer = MaterialTheme.colorScheme.onTertiaryContainer,
-                onClick = { onOpenDetail("CALORIES_TOTAL") },
-                icon = {
-                    Icon(
-                        IndicatorIcons.calories,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.tertiary,
-                    )
-                },
-                modifier = Modifier.weight(1f),
-            )
-            IndicatorTile(
-                title = "Pas",
-                value = "%,d".format(Locale.FRANCE, steps),
-                objective = state.objectives.dailySteps.takeIf { it > 0 }
-                    ?.let { "/ %,d".format(Locale.FRANCE, it) },
-                progress = state.objectives.dailySteps.takeIf { it > 0 }
-                    ?.let { (steps.toFloat() / it).coerceIn(0f, 1f) },
-                accent = MaterialTheme.colorScheme.primary,
-                container = MaterialTheme.colorScheme.primaryContainer,
-                onContainer = MaterialTheme.colorScheme.onPrimaryContainer,
-                onClick = { onOpenDetail("STEPS") },
-                icon = {
-                    Icon(
-                        IndicatorIcons.steps,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                },
-                modifier = Modifier.weight(1f),
-            )
-            IndicatorTile(
-                title = "Distance",
-                value = "%.2f km".format(Locale.FRANCE, distanceKm),
-                objective = state.objectives.dailyDistanceKm.takeIf { it > 0.0 }
-                    ?.let { "/ %.0f km".format(Locale.FRANCE, it) },
-                progress = state.objectives.dailyDistanceKm.takeIf { it > 0.0 }
-                    ?.let { (distanceKm / it).toFloat().coerceIn(0f, 1f) },
-                accent = MaterialTheme.colorScheme.secondary,
-                container = MaterialTheme.colorScheme.secondaryContainer,
-                onContainer = MaterialTheme.colorScheme.onSecondaryContainer,
-                onClick = { onOpenDetail("DISTANCE_KM") },
-                icon = {
-                    DistanceIcon(
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.secondary,
-                    )
-                },
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        SportDaysCard(
-            sportDays = state.sportDays,
-            dayLabels = state.sportDayLabels,
-            onClick = onOpenSportWeek,
-        )
-
-        TodayActivitiesCard(activities = state.todayActivities, onOpenActivity = onOpenActivity)
-
+    }
+    val sensorNote: @Composable () -> Unit = {
         when (val sensor = state.sensorState) {
             is StepSensorState.Unavailable -> Text(
                 "Podomètre indisponible sur cet appareil : pas et distance estimée inaccessibles.",
@@ -258,9 +162,99 @@ fun HomeScreen(
             is StepSensorState.Reading -> Unit
         }
     }
-}
-}
+    val sportCard: @Composable () -> Unit = {
+        SportDaysCard(
+            sportDays = state.sportDays,
+            objective = state.objectives.weeklySportDays,
+            dayLabels = state.sportDayLabels,
+            onClick = onOpenSportWeek,
+        )
+    }
+    val activitiesCard: @Composable () -> Unit = {
+        TodayActivitiesCard(activities = state.todayActivities, onOpenActivity = onOpenActivity)
+    }
 
+    PullToRefreshBox(
+        isRefreshing = syncState.running || refreshWindow,
+        onRefresh = {
+            refreshWindow = true
+            viewModel.syncNow()
+        },
+        state = pullState,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        // UI adaptative (guide Android adaptive apps) : en fenêtre large
+        // (paysage, écran partagé, fenêtre flottante ≥ 600 dp), les indicateurs
+        // s'empilent à gauche et les activités du jour passent à droite ;
+        // en compact, tout reste en colonne unique.
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val expanded = maxWidth >= 600.dp
+            if (expanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    dateHeader()
+                    banners()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(0.42f)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            HomeIndicatorTiles(
+                                state = state,
+                                onOpenDetail = onOpenDetail,
+                                stacked = true,
+                            )
+                            sportCard()
+                            sensorNote()
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(0.58f)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            activitiesCard()
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    dateHeader()
+                    banners()
+                    // Tuiles compactes sur une ligne : icône visible, double
+                    // anneau (360° = objectif), valeur colorée au centre.
+                    HomeIndicatorTiles(
+                        state = state,
+                        onOpenDetail = onOpenDetail,
+                        stacked = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false),
+                    )
+                    sportCard()
+                    activitiesCard()
+                    sensorNote()
+                }
+            }
+        }
+    }
+}
 /**
  * Liste « Activités du jour » (style Google Fit) : la marche quotidienne
  * récapitulée en tête, puis les séances importées avec type, horaire
@@ -362,6 +356,7 @@ private fun TodayActivityRow.type(): ActivityType =
 @Composable
 private fun SportDaysCard(
     sportDays: Int,
+    objective: Int,
     dayLabels: List<String>,
     onClick: () -> Unit,
 ) {
@@ -393,7 +388,7 @@ private fun SportDaysCard(
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
                 Text(
-                    "/ 7 par semaine",
+                    "/ " + (objective.takeIf { it > 0 } ?: 7),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                     modifier = Modifier.padding(bottom = 4.dp),
@@ -401,7 +396,7 @@ private fun SportDaysCard(
             }
             val labels = if (dayLabels.isEmpty()) "aucune séance synchronisée" else dayLabels.joinToString(", ")
             Text(
-                labels + " · hors marche et randonnée",
+                labels + " · hors marche",
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -441,6 +436,106 @@ private fun BannerCard(
  * colorée au centre et objectif « / 13 000 » en retrait sous la valeur.
  * À l'atteinte de l'objectif : bascule animée de couleur + check.
  */
+/**
+ * Tuiles d'indicateurs du jour : une ligne en fenêtre compacte, empilées en
+ * colonne quand la fenêtre est large (mode adaptatif). Chaque tuile garde
+ * toujours la même couleur tonale et le même lien de détail.
+ */
+@Composable
+private fun HomeIndicatorTiles(
+    state: HomeUiState,
+    onOpenDetail: (String) -> Unit,
+    stacked: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val stats = state.todayResult
+    val kcal = stats?.totalKcal ?: 0.0
+    val steps = stats?.steps ?: 0
+    val distanceKm = stats?.distanceKm ?: 0.0
+
+    val kcalTile: @Composable (Modifier) -> Unit = { m ->
+        IndicatorTile(
+            title = "Énergie",
+            value = "%.0f".format(Locale.FRANCE, kcal),
+            objective = state.objectives.dailyKcal.takeIf { it > 0.0 }
+                ?.let { "/ %.0f".format(Locale.FRANCE, it) },
+            progress = state.objectives.dailyKcal.takeIf { it > 0.0 }
+                ?.let { (kcal / it).toFloat().coerceIn(0f, 1f) },
+            accent = MaterialTheme.colorScheme.tertiary,
+            container = MaterialTheme.colorScheme.tertiaryContainer,
+            onContainer = MaterialTheme.colorScheme.onTertiaryContainer,
+            onClick = { onOpenDetail("CALORIES_TOTAL") },
+            icon = {
+                Icon(
+                    IndicatorIcons.calories,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.tertiary,
+                )
+            },
+            modifier = m,
+        )
+    }
+    val stepsTile: @Composable (Modifier) -> Unit = { m ->
+        IndicatorTile(
+            title = "Pas",
+            value = "%,d".format(Locale.FRANCE, steps),
+            objective = state.objectives.dailySteps.takeIf { it > 0 }
+                ?.let { "/ %,d".format(Locale.FRANCE, it) },
+            progress = state.objectives.dailySteps.takeIf { it > 0 }
+                ?.let { (steps.toFloat() / it).coerceIn(0f, 1f) },
+            accent = MaterialTheme.colorScheme.primary,
+            container = MaterialTheme.colorScheme.primaryContainer,
+            onContainer = MaterialTheme.colorScheme.onPrimaryContainer,
+            onClick = { onOpenDetail("STEPS") },
+            icon = {
+                Icon(
+                    IndicatorIcons.steps,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            },
+            modifier = m,
+        )
+    }
+    val distanceTile: @Composable (Modifier) -> Unit = { m ->
+        IndicatorTile(
+            title = "Distance",
+            value = "%.2f km".format(Locale.FRANCE, distanceKm),
+            objective = state.objectives.dailyDistanceKm.takeIf { it > 0.0 }
+                ?.let { "/ %.0f km".format(Locale.FRANCE, it) },
+            progress = state.objectives.dailyDistanceKm.takeIf { it > 0.0 }
+                ?.let { (distanceKm / it).toFloat().coerceIn(0f, 1f) },
+            accent = MaterialTheme.colorScheme.secondary,
+            container = MaterialTheme.colorScheme.secondaryContainer,
+            onContainer = MaterialTheme.colorScheme.onSecondaryContainer,
+            onClick = { onOpenDetail("DISTANCE_KM") },
+            icon = {
+                DistanceIcon(
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.secondary,
+                )
+            },
+            modifier = m,
+        )
+    }
+
+    if (stacked) {
+        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            kcalTile(Modifier.fillMaxWidth())
+            stepsTile(Modifier.fillMaxWidth())
+            distanceTile(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            kcalTile(Modifier.weight(1f))
+            stepsTile(Modifier.weight(1f))
+            distanceTile(Modifier.weight(1f))
+        }
+    }
+}
+
 @Composable
 private fun IndicatorTile(
     title: String,
@@ -460,76 +555,96 @@ private fun IndicatorTile(
         animationSpec = tween(400),
         label = "tileValueColor",
     )
-    Card(
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(
-            containerColor = container,
-            contentColor = onContainer,
-        ),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+        // Mode reduit (fenetre flottante, ecran partage) : l'anneau et les
+        // textes s'adaptent a la largeur reelle ; les chiffres se reduisent
+        // automatiquement au lieu d'etre coupes.
+        val ringSize = (maxWidth - 24.dp).coerceIn(56.dp, 88.dp)
+        var valueScale by remember(value) { mutableStateOf(1f) }
+        var objectiveScale by remember(objective) { mutableStateOf(1f) }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.extraLarge,
+            colors = CardDefaults.cardColors(
+                containerColor = container,
+                contentColor = onContainer,
+            ),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .background(accent.copy(alpha = 0.18f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) { icon() }
-                Text(
-                    title,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = onContainer.copy(alpha = 0.85f),
-                    maxLines = 1,
-                )
-            }
-            ProgressRing(
-                progress = progress,
-                baseColor = accent,
-                modifier = Modifier.size(88.dp),
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            value,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = valueColor,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                        if (reached) {
-                            Icon(
-                                Icons.Filled.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                                tint = valueColor,
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .background(accent.copy(alpha = 0.18f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) { icon() }
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = onContainer.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                ProgressRing(
+                    progress = progress,
+                    baseColor = accent,
+                    modifier = Modifier.size(ringSize),
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 3.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                value,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontSize = MaterialTheme.typography.titleMedium.fontSize * valueScale,
+                                fontWeight = FontWeight.Bold,
+                                color = valueColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                onTextLayout = {
+                                    if (it.didOverflowWidth && valueScale > 0.55f) valueScale *= 0.88f
+                                },
+                            )
+                            if (reached) {
+                                Icon(
+                                    Icons.Filled.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = valueColor,
+                                )
+                            }
+                        }
+                        objective?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = MaterialTheme.typography.labelSmall.fontSize * objectiveScale,
+                                color = onContainer.copy(alpha = 0.75f),
+                                maxLines = 1,
+                                softWrap = false,
+                                onTextLayout = {
+                                    if (it.didOverflowWidth && objectiveScale > 0.55f) objectiveScale *= 0.88f
+                                },
                             )
                         }
-                    }
-                    objective?.let {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = onContainer.copy(alpha = 0.75f),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
                     }
                 }
             }
@@ -537,10 +652,6 @@ private fun IndicatorTile(
     }
 }
 
-/**
- * Double anneau de progression : piste tonale externe, arc animé (360° =
- * objectif) et fin anneau interne décoratif ; contenu centré (valeur + objectif).
- */
 @Composable
 private fun ProgressRing(
     progress: Float?,

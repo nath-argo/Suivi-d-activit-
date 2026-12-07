@@ -46,18 +46,20 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /**
  * Écran « Sport de la semaine » (ouvert depuis la case N j / 7 de l'accueil) :
  * liste chronologique des séances sportives de la semaine en cours
- * (hors marche et randonnée), avec type, jour, horaire, distance, calories.
+ * (hors marche ; la randonnée compte comme sport), avec type, jour, horaire, distance, calories.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class SportWeekViewModel @Inject constructor(
     activitySessionRepository: ActivitySessionRepository,
+    objectivesRepository: com.nathargo.suivi.data.objectives.ObjectivesRepository,
 ) : ViewModel() {
 
     /** Ancre du lundi de la semaine courante, recalculée chaque jour (minuit passé). */
@@ -76,8 +78,11 @@ class SportWeekViewModel @Inject constructor(
     val state: StateFlow<SportWeekState> = mondayAnchor
         .flatMapLatest { monday ->
             activitySessionRepository.observeBetweenDays(monday, monday.plusDays(6))
+                .combine(objectivesRepository.objectives) { sessions, objectives ->
+                    sessions to objectives.weeklySportDays
+                }
         }
-        .map { sessions ->
+        .map { (sessions, weeklySportDaysObjective) ->
             val zone = ZoneId.systemDefault()
             val dayFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRANCE)
             val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
@@ -104,7 +109,11 @@ class SportWeekViewModel @Inject constructor(
                     )
                 }
             val distinctDays = rows.groupingBy { it.dayLabel }.eachCount().size
-            SportWeekState(days = distinctDays, activities = rows)
+            SportWeekState(
+                days = distinctDays,
+                objective = weeklySportDaysObjective,
+                activities = rows,
+            )
         }
         .stateIn(
             scope = viewModelScope,
@@ -116,6 +125,8 @@ class SportWeekViewModel @Inject constructor(
 data class SportWeekState(
     /** Jours distincts de la semaine avec au moins une séance sportive. */
     val days: Int = 0,
+    /** Objectif de jours de sport par semaine (0 = non défini, repli 7). */
+    val objective: Int = 0,
     val activities: List<SportWeekRow> = emptyList(),
 )
 
@@ -138,15 +149,23 @@ fun SportWeekScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("${state.days}", style = MaterialTheme.typography.headlineMedium)
                         Text(
-                            "/ 7 par semaine",
+                            "${state.days}",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            "/ " + (state.objective.takeIf { it > 0 } ?: 7),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(bottom = 4.dp),
                         )
                     }
                     Text(
-                        "hors marche et randonnée",
+                        if (state.activities.size > 1) {
+                            "${state.activities.size} séances de sport synchronisées cette semaine (hors marche)"
+                        } else {
+                            "${state.activities.size} séance de sport synchronisée cette semaine (hors marche)"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

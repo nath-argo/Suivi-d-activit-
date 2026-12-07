@@ -233,6 +233,11 @@ Placées en V3 ; peuvent être avancées en V2 si l'écran de détail d'activit�
   (décision utilisateur) ; sinon Google Fit reste référence du triage D10.
 - Objectifs personnalisés, extensions VO2max/allure, enregistrement GPS propre si utile
   (avec les règles batterie du §6.3), et toute évolution définie après retour d'usage.
+- **Objectifs par type de sport** (V2/V3, demande utilisateur) : objectif total de
+  séances + sous-objectifs par discipline (N musculation, N course à pied, N vélo…),
+  chaque objectif étant hebdomadaire ou mensuel au choix ; éventuellement un planning
+  des séances prévues (à cadrer plus tard). La randonnée compte comme sport depuis
+  V1.6 (seule la marche quotidienne est exclue).
 
 ---
 
