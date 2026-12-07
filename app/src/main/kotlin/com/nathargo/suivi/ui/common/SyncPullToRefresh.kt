@@ -70,8 +70,13 @@ fun SyncPullToRefresh(
         }
     }
 
+    // Indicateur visible uniquement pour un tirage utilisateur : les synchros
+    // automatiques (démarrage, périodique) ne doivent pas faire apparaître le
+    // spinner sur toutes les pages — c'est ce qui donnait l'impression d'une
+    // « synchro en boucle » (régression rapportée V1.18). La fenêtre de 600 ms
+    // garantit un retour perceptible même quand la synchro est rapide.
     PullToRefreshBox(
-        isRefreshing = running || refreshWindow,
+        isRefreshing = refreshWindow,
         onRefresh = {
             refreshWindow = true
             viewModel.syncNow()

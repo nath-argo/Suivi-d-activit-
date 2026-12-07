@@ -439,12 +439,13 @@ class HomeViewModel @Inject constructor(
 
     fun refreshHealthConnectState() {
         viewModelScope.launch {
+            // État seul : pas de synchro automatique ici — le démarrage de
+            // l'application lance déjà la synchro complète, et une synchro par
+            // page ouverte donnait l'impression d'une boucle. Le résultat des
+            // permissions déclenche explicitement la sienne.
             val available = healthConnectRepository.isAvailable()
             val granted = if (available) healthConnectRepository.hasEssentialPermissions() else false
             healthConnect.update { it.copy(available = available, permissionsGranted = granted) }
-            if (available && granted) {
-                syncNow()
-            }
         }
     }
 

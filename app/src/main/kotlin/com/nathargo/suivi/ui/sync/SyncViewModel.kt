@@ -47,10 +47,6 @@ class SyncViewModel @Inject constructor(
 
     private val filters = MutableStateFlow(SyncFilters())
 
-    init {
-        syncNow()
-    }
-
     /** Permissions de lecture attendues pour la contract Health Connect. */
     val healthConnectPermissions: Set<String> = healthConnectRepository.requiredPermissions
 

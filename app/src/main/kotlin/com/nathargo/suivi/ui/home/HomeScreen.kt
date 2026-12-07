@@ -441,6 +441,14 @@ private fun HomeIndicatorTiles(
     val steps = stats?.steps ?: 0
     val distanceKm = stats?.distanceKm ?: 0.0
 
+    // Décimales adaptatives : au-delà de 10 km le texte ne tient plus dans
+    // l'anneau avec 2 décimales (ex. « 13,98 km ») — on réduit à 1, puis 0.
+    val distanceText = when {
+        distanceKm >= 100.0 -> "%.0f km".format(Locale.FRANCE, distanceKm)
+        distanceKm >= 10.0 -> "%.1f km".format(Locale.FRANCE, distanceKm)
+        else -> "%.2f km".format(Locale.FRANCE, distanceKm)
+    }
+
     val kcalTile: @Composable (Modifier) -> Unit = { m ->
         IndicatorTile(
             title = "Énergie",
@@ -490,7 +498,7 @@ private fun HomeIndicatorTiles(
     val distanceTile: @Composable (Modifier) -> Unit = { m ->
         IndicatorTile(
             title = "Distance",
-            value = "%.2f km".format(Locale.FRANCE, distanceKm),
+            value = distanceText,
             objective = state.objectives.dailyDistanceKm.takeIf { it > 0.0 }
                 ?.let { "/ %.0f km".format(Locale.FRANCE, it) },
             progress = state.objectives.dailyDistanceKm.takeIf { it > 0.0 }
@@ -610,7 +618,7 @@ private fun IndicatorTile(
                                 maxLines = 1,
                                 softWrap = false,
                                 onTextLayout = {
-                                    if (it.didOverflowWidth && valueScale > 0.55f) valueScale *= 0.88f
+                                    if (it.didOverflowWidth && valueScale > 0.45f) valueScale *= 0.85f
                                 },
                             )
                             if (reached) {
@@ -631,7 +639,7 @@ private fun IndicatorTile(
                                 maxLines = 1,
                                 softWrap = false,
                                 onTextLayout = {
-                                    if (it.didOverflowWidth && objectiveScale > 0.55f) objectiveScale *= 0.88f
+                                    if (it.didOverflowWidth && objectiveScale > 0.45f) objectiveScale *= 0.85f
                                 },
                             )
                         }
