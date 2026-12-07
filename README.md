@@ -7,7 +7,7 @@ release ni audit, qui proviennent d'autres outils ayant accès au projet.
 ## Suivi-V1.3-beta-build.apk
 
 - **Version** : V1.3-beta (build), versionCode 16 — publiée le 07/12/2026
-- **SHA-256** : `e023d4bb3e6a839d27b6610f50c817e1578d7f746e9dd43e186b776251612589`
+- **SHA-256** : `b5409886f80303675882256b0cf94d684984fe9642bea8fc8448416db5ee187c`
 - **Contenu du cycle V1.3** :
   - fix onglet **Synchro** : le bouton synchro a désormais un retour visible ;
     si Santé Connect est indisponible ou que les permissions de lecture
