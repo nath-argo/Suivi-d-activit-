@@ -60,6 +60,9 @@ class SourcesViewModel @Inject constructor(
     private val state = MutableStateFlow(SourcesUiState())
     val uiState: StateFlow<SourcesUiState> = state.asStateFlow()
 
+    /** Compteur d'ordre des refresh : annule l'application d'une réponse périmée. */
+    private var refreshRequest = 0
+
     init {
         refresh()
     }
@@ -84,9 +87,14 @@ class SourcesViewModel @Inject constructor(
     fun refresh() {
         viewModelScope.launch {
             val date = state.value.selectedDate
+            // Garde anti-course : deux refresh rapides (double-clic flèche) peuvent
+            // finir hors ordre ; seul le résultat de la demande la plus récente
+            // est appliqué (sinon les totaux du mauvais jour s'affichent).
+            val requestId = ++refreshRequest
             state.update { it.copy(loading = true, error = null) }
             runCatching { healthConnectRepository.readSourceTotalsForDay(date) }
                 .onSuccess { totals ->
+                    if (requestId != refreshRequest || state.value.selectedDate != date) return@onSuccess
                     val formatter = DateTimeFormatter.ofPattern("dd/MM HH:mm")
                     val dateLabel = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE).format(date)
                     state.update {
