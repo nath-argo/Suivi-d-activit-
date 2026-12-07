@@ -6,8 +6,8 @@ APK signés (release) de la branche `livrable-1`.
 
 Deux liens équivalents (fichier binaire identique) :
 
-- `https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V1.20-beta-build.apk`
-- `https://raw.githubusercontent.com/nath-argo/Suivi-d-activit-/apk/v0-poc/Suivi-V1.20-beta-build.apk`
+- `https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V1.21-beta-build.apk`
+- `https://raw.githubusercontent.com/nath-argo/Suivi-d-activit-/apk/v0-poc/Suivi-V1.21-beta-build.apk`
 
 ## « Problème lors de l'analyse du package »
 
@@ -28,33 +28,27 @@ Procédure qui fonctionne :
 4. Mise à jour depuis une version précédente : installer par-dessus,
    sans désinstaller (signature inchangée depuis V0).
 
- (versionCode 33)
+## Suivi-V1.21-beta-build.apk (versionCode 34)
 
-SHA-256 : `ae8713cf0d59e18ac3a60dfa4b66f250e080af2fb62c1128f7c6a918d40accdc`
+SHA-256 : `969933a8646a4adaecce39c4e84164c3073f0e8f877f8c150ba35e8ebfc69fd8`
 
 Contenu du cycle :
 
-- **Édition des lignes d'activité** : chaque ligne (accueil, onglets Pas /
-
-  Distance / Énergie) propose « Corriger » — heure de début, heure de fin,
-
-  distance (format « 24,5 », vide = inchangée). L'app recalcule les kcal
-
-  avec la formule ; correction persistée et réversible.
-
-- **Formule de marche révisée (en attente de validation)** : net plafonné à
-
-  1,0 kcal/km/kg × distance × poids (ex. 480 m / 30 min : 76 → 40,5 kcal).
-
-- **Brut et net affichés** sur les lignes quand ils diffèrent ; les séances
-
-  sans calorie active (ex. Google Fit « 196 total / 0 actif ») affichent un
-
-  net déduit = brut − BMR × durée.
-
-- Synchro et affichages V1.19 inchangés.
+- **Déduplication des séances importées** : une même activité écrite par
+  plusieurs applications (téléphone, Google Fit, Google Health…) n'apparaît
+  plus en duplicata dans les listes — une seule séance par événement, la plus
+  longue puis la plus fiable selon la hiérarchie des sources. Jamais de
+  fusion de valeurs ; le journal de synchro conserve tout le brut.
+- **Correction dans la fiche d'activité** : chaque ligne (séances et laps de
+  marche du quotidien) est cliquable vers sa fiche ; le « Corriger » (heure
+  début/fin, distance) y vit. Les lignes des indicateurs (calories, distance,
+  pas) reflètent les valeurs corrigées et les kcal recalculées ; correction
+  persistée et réversible.
+- Formule de marche R5.1 (plafond 1,0 kcal/km/kg) inchangée, en attente de
+  validation.
 
 ### Vérification
 
-148 tests unitaires verts · `apksigner verify` OK ·
-`aapt2 dump badging` : versionCode='33' versionName='1.20-beta'
+154 tests unitaires verts (dont 6 nouveaux sur la déduplication) ·
+`apksigner verify` OK · `aapt2 dump badging` : versionCode='34'
+versionName='1.21-beta' · `zipalign -c 4` OK
