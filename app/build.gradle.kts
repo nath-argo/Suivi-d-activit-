@@ -14,8 +14,8 @@ android {
         applicationId = "com.nathargo.suivi"
         minSdk = 28
         targetSdk = 35
-        versionCode = 29
-        versionName = "1.16-beta"
+        versionCode = 30
+        versionName = "1.17-beta"
         // Date de publication de l'APK, affichée en bas du panneau latéral.
         buildConfigField(
             "String",
