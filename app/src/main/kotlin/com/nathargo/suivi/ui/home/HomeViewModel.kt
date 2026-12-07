@@ -107,8 +107,29 @@ class HomeViewModel @Inject constructor(
         activitySessionRepository.observeBetweenDays(monday, monday.plusDays(6))
     }
 
+    /**
+     * Ancre du jour courant, réémise à chaque changement de jour (minuit local) :
+     * sans elle, la tuile « aujourd'hui » continue d'afficher la veille si le
+     * process vit après 00 h 00 (même mécanisme que mondayAnchor).
+     */
+    private val dayAnchor = flow {
+        while (true) {
+            val today = LocalDate.now()
+            emit(today)
+            val nextDayStart = today.plusDays(1).atStartOfDay(ZoneId.systemDefault())
+            val millis = Duration.between(ZonedDateTime.now(ZoneId.systemDefault()), nextDayStart)
+                .toMillis()
+                .coerceIn(60_000L, 24L * 60 * 60 * 1000)
+            delay(millis)
+        }
+    }
+
+    private val todayResults = dayAnchor.flatMapLatest { day ->
+        dailyResultsRepository.observeDay(day)
+    }
+
     val uiState: StateFlow<HomeUiState> = combine(
-        dailyResultsRepository.observeDay(LocalDate.now()),
+        todayResults,
         profileRepository.profile,
         dailyStepsRepository.observe(),
         healthConnect,
