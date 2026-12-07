@@ -37,6 +37,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nathargo.suivi.data.steps.StepSensorState
 import com.nathargo.suivi.log.SuiviLog
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Page d'accueil « Activités » : tuiles pas / calories / distance / sport de la semaine. */
@@ -73,6 +75,16 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
+            Text(
+                DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE)
+                    .format(LocalDate.now())
+                    .replaceFirstChar { it.uppercase(Locale.FRANCE) },
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        item {
             val activityRecognitionGranted = when (state.sensorState) {
                 is StepSensorState.Reading -> true
                 is StepSensorState.PermissionDenied -> false
@@ -103,7 +115,7 @@ fun HomeScreen(
             if (state.profile == null) {
                 BannerCard(
                     text = "Aucun profil renseigné : calories indisponibles (BMR, brut, net). " +
-                        "Ajoutez poids, taille, âge et sexe dans l'onglet Profil.",
+                        "Ajoutez poids, taille, âge et sexe dans l'onglet Données corporelles.",
                     actionLabel = "Ouvrir le profil",
                     onAction = onOpenProfile,
                     onDismiss = null,
@@ -116,13 +128,6 @@ fun HomeScreen(
             ColoredMetricCard(
                 title = "Calories du jour",
                 value = "%.0f kcal".format(Locale.FRANCE, stats?.totalKcal ?: 0.0),
-                detail = "dont BMR %.0f kcal · activité nette %.0f kcal (brut %.0f)".format(
-                    Locale.FRANCE,
-                    stats?.bmrKcal ?: 0.0,
-                    stats?.netKcal ?: 0.0,
-                    stats?.grossKcal ?: 0.0,
-                ),
-                provenance = stats?.provenanceLabel ?: "Téléphone",
                 color = MaterialTheme.colorScheme.tertiaryContainer,
                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                 onClick = { onOpenDetail("CALORIES_TOTAL") },
@@ -134,9 +139,6 @@ fun HomeScreen(
                 ColoredMetricCard(
                     title = "Pas du jour",
                     value = "%,d pas".format(Locale.FRANCE, state.todayResult?.steps ?: 0),
-                    detail = state.todayResult?.takeIf { it.sportSessions > 0 }
-                        ?.let { "dont %,d pas en sessions sportives".format(Locale.FRANCE, it.steps - it.walkingSteps) },
-                    provenance = state.todayResult?.provenanceLabel ?: "Téléphone",
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     onClick = { onOpenDetail("STEPS") },
@@ -145,8 +147,6 @@ fun HomeScreen(
                 ColoredMetricCard(
                     title = "Distance du jour",
                     value = "%.2f km".format(Locale.FRANCE, state.todayResult?.distanceKm ?: 0.0),
-                    detail = null,
-                    provenance = state.todayResult?.provenanceLabel ?: "Téléphone",
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     onClick = { onOpenDetail("DISTANCE_KM") },
@@ -328,8 +328,6 @@ private fun BannerCard(
 private fun ColoredMetricCard(
     title: String,
     value: String,
-    detail: String?,
-    provenance: String,
     color: Color,
     contentColor: Color,
     onClick: () -> Unit,
@@ -344,14 +342,6 @@ private fun ColoredMetricCard(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, style = MaterialTheme.typography.labelLarge)
             Text(value, style = MaterialTheme.typography.headlineMedium)
-            detail?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall)
-            }
-            Text(
-                provenance,
-                style = MaterialTheme.typography.bodySmall,
-                color = contentColor.copy(alpha = 0.7f),
-            )
         }
     }
 }
