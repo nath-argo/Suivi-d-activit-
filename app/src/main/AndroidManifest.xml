@@ -39,6 +39,15 @@
     <!-- Nutrition -->
     <uses-permission android:name="android.permission.health.READ_HYDRATION" />
 
+    <!-- V0.2.7/0.2.8 : écriture des données corporelles saisies dans l'app
+         (écran Données corporelles → HealthConnectRepository.writeBodyEntry).
+         Sans ces déclarations, Santé Connect refuse d'accorder les permissions
+         d'écriture demandées à l'exécution (types tous ignorés). -->
+    <uses-permission android:name="android.permission.health.WRITE_WEIGHT" />
+    <uses-permission android:name="android.permission.health.WRITE_HEIGHT" />
+    <uses-permission android:name="android.permission.health.WRITE_BODY_FAT" />
+    <uses-permission android:name="android.permission.health.WRITE_BONE_MASS" />
+
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
     </queries>
