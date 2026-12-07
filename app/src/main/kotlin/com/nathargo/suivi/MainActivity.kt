@@ -119,7 +119,7 @@ fun SuiviApp() {
 
     val title = when (currentRoute) {
         Destinations.HOME -> "Activités"
-        Destinations.PROFILE -> "Profil"
+        Destinations.PROFILE -> "Données corporelles"
         Destinations.SYNC -> "Historique de synchronisation"
         Destinations.SOURCES -> "Sources"
         Destinations.ACTIVITY -> "Détail d'activité"
@@ -195,7 +195,7 @@ fun SuiviApp() {
                         selected = currentRoute == Destinations.PROFILE,
                         onClick = { navigate(Destinations.PROFILE) },
                         icon = { Icon(Icons.Filled.Person, contentDescription = null) },
-                        label = { Text("Profil") },
+                        label = { Text("Données corporelles") },
                     )
                 }
             },
@@ -279,7 +279,7 @@ private fun AppDrawer(
             "Sources",
             currentRoute == Destinations.SOURCES,
         ) { onNavigate(Destinations.SOURCES) }
-        DrawerEntry("Profil", currentRoute == Destinations.PROFILE) { onNavigate(Destinations.PROFILE) }
+        DrawerEntry("Données corporelles", currentRoute == Destinations.PROFILE) { onNavigate(Destinations.PROFILE) }
 
         Text(
             "Réglages",
