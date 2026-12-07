@@ -5,19 +5,23 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nathargo.suivi.data.db.ActivitySessionEntity
 import com.nathargo.suivi.data.healthconnect.HealthConnectRepository
+import com.nathargo.suivi.data.profile.ProfileRepository
 import com.nathargo.suivi.data.results.DailyResultsRepository
 import com.nathargo.suivi.data.sync.ActivitySessionRepository
 import com.nathargo.suivi.domain.activity.ActivityType
+import com.nathargo.suivi.domain.calories.WalkingCalories
 import com.nathargo.suivi.domain.history.CalendarGrid
 import com.nathargo.suivi.domain.history.Period
 import com.nathargo.suivi.domain.history.StatMetric
 import com.nathargo.suivi.domain.history.StatsAggregation
 import com.nathargo.suivi.domain.history.Timeline
 import com.nathargo.suivi.domain.history.TimedValue
+import com.nathargo.suivi.domain.model.Profile
 import com.nathargo.suivi.domain.results.Consolidation
 import com.nathargo.suivi.domain.results.DailyResult
 import com.nathargo.suivi.domain.results.valueOf
 import com.nathargo.suivi.domain.steps.StepLaps
+import com.nathargo.suivi.domain.steps.StepMetrics
 import com.nathargo.suivi.log.SuiviLog
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Instant
@@ -58,11 +62,27 @@ data class SessionRow(
     val origin: String,
 )
 
+/**
+ * Lap de pas de la vue Jour, enrichi pour l'affichage : distance mesurée
+ * (sinon estimée via la foulée) et calories nettes recalculées depuis la
+ * vitesse réelle du lap (cf. WalkingCalories.netLap, CDC D7).
+ */
+data class DayLap(
+    val startMillis: Long,
+    val endMillis: Long,
+    val steps: Int,
+    val origin: String,
+    val distanceKm: Double,
+    /** Vrai si la distance vient des enregistrements mesurés (non estimée). */
+    val distanceMeasured: Boolean,
+    val netKcal: Double,
+)
+
 /** Contenu spécifique à la vue Jour : barres horaires + laps + sessions. */
 data class DayDetail(
     val hourly: List<Timeline.SlotBucket>,
     val hourlyNote: String?,
-    val laps: List<StepLaps.Lap>,
+    val laps: List<DayLap>,
     val sessions: List<SessionRow>,
     val phoneWalkText: String?,
 )
@@ -109,6 +129,7 @@ private data class NavState(
 class DetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     dailyResultsRepository: DailyResultsRepository,
+    profileRepository: ProfileRepository,
     private val activitySessionRepository: ActivitySessionRepository,
     private val healthConnectRepository: HealthConnectRepository,
 ) : ViewModel() {
@@ -164,8 +185,8 @@ class DetailViewModel @Inject constructor(
             } else {
                 flowOf(null)
             }
-        combine(resultsFlow, sessionsFlow, timelineFlow) { results, sessions, timeline ->
-            buildState(nav, results, sessions, timeline)
+        combine(resultsFlow, sessionsFlow, timelineFlow, profileRepository.profile) { results, sessions, timeline, profile ->
+            buildState(nav, results, sessions, timeline, profile)
         }
     }
 
@@ -185,6 +206,7 @@ class DetailViewModel @Inject constructor(
         results: List<DailyResult>,
         sessions: List<ActivitySessionEntity>,
         timeline: HealthConnectRepository.DayTimeline?,
+        profile: Profile?,
     ): DetailUiState {
         val buckets = if (nav.period == Period.YEAR) {
             monthlyBuckets(results, nav.anchor)
@@ -235,7 +257,7 @@ class DetailViewModel @Inject constructor(
         val calendarValues = if (nav.period == Period.MONTH) buckets.associate { it.anchorDate to it.value } else emptyMap()
 
         val dayDetail = if (nav.period == Period.DAY) {
-            buildDayDetail(nav.anchor, results.firstOrNull(), sessions, timeline)
+            buildDayDetail(nav.anchor, results.firstOrNull(), sessions, timeline, profile)
         } else {
             null
         }
@@ -310,12 +332,13 @@ class DetailViewModel @Inject constructor(
         }
     }
 
-    /** Vue Jour : barres horaires, laps de pas, sessions (calories / distance). */
+    /** Vue Jour : barres horaires, laps de pas (distance + kcal nettes), sessions. */
     private fun buildDayDetail(
         date: LocalDate,
         dayResult: DailyResult?,
         sessions: List<ActivitySessionEntity>,
         timeline: HealthConnectRepository.DayTimeline?,
+        profile: Profile?,
     ): DayDetail {
         val zone = ZoneId.systemDefault()
         val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
@@ -401,7 +424,7 @@ class DetailViewModel @Inject constructor(
             else -> null
         }
 
-        val laps = StepLaps.usefulLaps(toTimed(timeline?.stepSpans.orEmpty()))
+        val laps = buildDayLaps(timeline, dayResult, profile)
 
         val sessionRows = sessions
             .filter { entity ->
@@ -463,6 +486,58 @@ class DetailViewModel @Inject constructor(
             sessions = sessionRows,
             phoneWalkText = phoneWalkText,
         )
+    }
+
+    /**
+     * Laps de marche du jour avec distance et calories nettes : distance
+     * mesurée (enregistrements de distance chevauchants) sinon estimée par la
+     * foulée ; kcal nettes recalculées depuis la vitesse réelle du lap
+     * (MET×poids×h − BMR×h, CDC D7). Sans profil, pas d'estimation possible :
+     * distance mesurée seule et kcal à 0.
+     */
+    private fun buildDayLaps(
+        timeline: HealthConnectRepository.DayTimeline?,
+        dayResult: DailyResult?,
+        profile: Profile?,
+    ): List<DayLap> {
+        val stepTimed = timeline?.stepSpans.orEmpty().map {
+            TimedValue(it.startMillis, it.endMillis, it.value, it.dataOrigin)
+        }
+        val distanceTimed = timeline?.distanceSpans.orEmpty().map {
+            TimedValue(it.startMillis, it.endMillis, it.value, it.dataOrigin)
+        }
+        val heightCm = profile?.heightCm?.takeIf { it > 0.0 }
+        val weightKg = profile?.weightKg?.takeIf { it > 0.0 }
+        val bmrPerHour = (dayResult?.bmrKcal ?: 0.0) / 24.0
+        return StepLaps.usefulLaps(stepTimed, distanceTimed).map { lap ->
+            val measured = lap.distanceKm > 0.0
+            val distanceKm = when {
+                measured -> lap.distanceKm
+                heightCm != null -> StepMetrics.distanceKm(lap.steps, heightCm)
+                else -> 0.0
+            }
+            val durationMinutes = (lap.endMillis - lap.startMillis).coerceAtLeast(0L) / 60_000.0
+            val netKcal = if (weightKg != null && durationMinutes > 0.0) {
+                WalkingCalories.netLap(
+                    steps = lap.steps,
+                    distanceKm = distanceKm,
+                    durationMinutes = durationMinutes,
+                    weightKg = weightKg,
+                    bmrPerHour = bmrPerHour,
+                )
+            } else {
+                0.0
+            }
+            DayLap(
+                startMillis = lap.startMillis,
+                endMillis = lap.endMillis,
+                steps = lap.steps,
+                origin = lap.origin,
+                distanceKm = distanceKm,
+                distanceMeasured = measured,
+                netKcal = netKcal,
+            )
+        }
     }
 
     private companion object {

@@ -428,17 +428,48 @@ private fun DaySourcesCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    dayDetail.laps.forEach { lap ->
+                    dayDetail.laps.forEachIndexed { index, lap ->
+                        if (index > 0) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        }
+                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                            Text(
+                                formatTimeRange(lap.startMillis, lap.endMillis),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                buildString {
+                                    append("%,d pas".format(Locale.FRANCE, lap.steps))
+                                    if (lap.distanceKm > 0.0) {
+                                        append(" · %.2f km".format(Locale.FRANCE, lap.distanceKm))
+                                        if (!lap.distanceMeasured) append(" (est.)")
+                                    }
+                                    if (lap.netKcal > 0.0) {
+                                        append(" · %.0f kcal nettes".format(Locale.FRANCE, lap.netKcal))
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (dayDetail.laps.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                         Text(
-                            formatTimeRange(lap.startMillis, lap.endMillis) +
-                                " · %,d pas".format(Locale.FRANCE, lap.steps),
-                            style = MaterialTheme.typography.bodyMedium,
+                            "kcal nettes = MET (vitesse réelle du lap) × poids × durée − BMR ; " +
+                                "distance mesurée sinon estimée (foulée 0,413 × taille).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
 
                 else -> {
-                    dayDetail.sessions.forEach { session ->
+                    dayDetail.sessions.forEachIndexed { index, session ->
+                        if (index > 0) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        }
                         SessionLine(
                             label = session.label,
                             detail = session.timeRangeText + " · " + session.valueText,
@@ -448,6 +479,9 @@ private fun DaySourcesCard(
                         )
                     }
                     dayDetail.phoneWalkText?.let {
+                        if (dayDetail.sessions.isNotEmpty()) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        }
                         SessionLine(
                             label = "Marche quotidienne",
                             detail = it,
@@ -488,7 +522,7 @@ private fun SessionLine(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (clickable) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(vertical = 6.dp, horizontal = 4.dp),
+            .padding(vertical = 10.dp, horizontal = 4.dp),
     ) {
         Text(
             label,
