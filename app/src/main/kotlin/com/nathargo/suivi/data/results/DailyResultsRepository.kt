@@ -93,12 +93,25 @@ class DailyResultsRepository @Inject constructor(
             )
         }
         val profile = profileRepository.profile.firstOrNull()
-        return Consolidation.consolidate(
+        val result = Consolidation.consolidate(
             day = importedDay,
             sessions = sessionInfos,
             weightKg = profile?.weightKg,
             bmrPerHour = profile?.let { com.nathargo.suivi.domain.calories.Bmr.hourly(it) } ?: 0.0,
         )
+        // BMR (règle D3) : si l'utilisateur a renseigné sa masse grasse, la
+        // formule Katch-McArdle (basée sur la masse maigre) prime — plus juste
+        // pour une masse musculaire importante que la valeur des sources.
+        // Sinon : valeur publiée par Santé Connect si présente, sinon calcul
+        // Mifflin-St Jeor depuis le profil.
+        if (profile != null && profile.bodyFatPercent != null && profile.weightKg > 0.0) {
+            return result.copy(bmrKcal = com.nathargo.suivi.domain.calories.Bmr.daily(profile))
+        }
+        if (result.bmrKcal <= 0.0 && profile != null && profile.weightKg > 0.0) {
+            SuiviLog.i(TAG, "BMR importé absent pour ${row.date} : calcul depuis le profil")
+            return result.copy(bmrKcal = com.nathargo.suivi.domain.calories.Bmr.daily(profile))
+        }
+        return result
     }
 
     companion object {
