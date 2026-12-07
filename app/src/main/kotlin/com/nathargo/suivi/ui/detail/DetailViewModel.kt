@@ -358,7 +358,13 @@ class DetailViewModel @Inject constructor(
             } else {
                 48
             }
-            val bmrPerSlot = dayResult?.bmrKcal?.div(48.0) ?: 0.0
+            // Pour aujourd'hui, dayResult.bmrKcal est déjà proraté par
+            // DailyResultsRepository (BMR journalier × créneaux écoulés / 48) :
+            // diviser par 48 produisait une double proratation (barres =
+            // BMR × (n/48)² au lieu de × n/48). Diviser par les créneaux
+            // écoulés redonne exactement BMR journalier / 48 dans les deux cas
+            // (jour en cours proraté comme jour passé complet).
+            val bmrPerSlot = dayResult?.bmrKcal?.div(completed.coerceAtLeast(1).toDouble()) ?: 0.0
             slots = slots.mapIndexed { index, bucket ->
                 if (index < completed) {
                     bucket.copy(value = bucket.value + bmrPerSlot, hasData = true)
