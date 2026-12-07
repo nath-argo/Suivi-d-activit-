@@ -29,6 +29,7 @@ import androidx.lifecycle.viewModelScope
 import com.nathargo.suivi.data.sync.ActivitySessionRepository
 import com.nathargo.suivi.domain.activity.ActivityType
 import com.nathargo.suivi.ui.common.IndicatorIcons
+import com.nathargo.suivi.ui.common.SyncPullToRefresh
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.DayOfWeek
 import java.time.Duration
@@ -124,6 +125,7 @@ fun SportWeekScreen(
     viewModel: SportWeekViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    SyncPullToRefresh(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -212,6 +214,7 @@ fun SportWeekScreen(
                 )
             }
         }
+    }
     }
 }
 

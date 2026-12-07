@@ -2,7 +2,9 @@ package com.nathargo.suivi.ui.sync
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.health.connect.client.PermissionController
 import com.nathargo.suivi.data.db.SyncRecordEntity
+import com.nathargo.suivi.data.healthconnect.HealthConnectRepository
 import com.nathargo.suivi.data.sync.ActivitySessionRepository
 import com.nathargo.suivi.data.sync.SyncLogRepository
 import com.nathargo.suivi.data.sync.SyncManager
@@ -39,10 +41,28 @@ data class SyncUiState(
 class SyncViewModel @Inject constructor(
     private val syncManager: SyncManager,
     private val syncLogRepository: SyncLogRepository,
+    private val healthConnectRepository: HealthConnectRepository,
     activitySessionRepository: ActivitySessionRepository,
 ) : ViewModel() {
 
     private val filters = MutableStateFlow(SyncFilters())
+
+    init {
+        syncNow()
+    }
+
+    /** Permissions de lecture attendues pour la contract Health Connect. */
+    val healthConnectPermissions: Set<String> = healthConnectRepository.requiredPermissions
+
+    /** Retour du launcher de permissions : relance la synchro si accordées. */
+    fun onPermissionsResult(granted: Set<String>) {
+        viewModelScope.launch {
+            if (healthConnectRepository.hasAllPermissions()) {
+                SuiviLog.i(TAG, "permissions accordées (${granted.size}), relance de la synchro")
+                syncNow()
+            }
+        }
+    }
 
     fun setFilters(value: SyncFilters) {
         filters.value = value

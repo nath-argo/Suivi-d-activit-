@@ -73,6 +73,7 @@ import com.nathargo.suivi.data.db.BodyMeasurementEntity
 import com.nathargo.suivi.domain.format.DecimalInput
 import com.nathargo.suivi.domain.model.Sex
 import com.nathargo.suivi.log.SuiviLog
+import com.nathargo.suivi.ui.common.SyncPullToRefresh
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -86,7 +87,6 @@ private val shortDayFormat = DateTimeFormatter.ofPattern("dd/MM", Locale.FRANCE)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
-    onOpenObjectives: () -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -110,6 +110,7 @@ fun ProfileScreen(
         }
     }
 
+    SyncPullToRefresh(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -131,10 +132,6 @@ fun ProfileScreen(
         ) {
             Icon(Icons.Filled.Add, contentDescription = null)
             Text("  Ajouter une mesure")
-        }
-
-        TextButton(onClick = onOpenObjectives) {
-            Text("Objectifs corporels")
         }
 
         entryNote?.let { note ->
@@ -193,6 +190,7 @@ fun ProfileScreen(
             onDismiss = viewModel::dismissDraft,
             onSave = viewModel::saveEntry,
         )
+    }
     }
 }
 

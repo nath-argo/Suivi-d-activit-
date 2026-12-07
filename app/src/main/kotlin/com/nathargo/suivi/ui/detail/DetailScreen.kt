@@ -63,6 +63,7 @@ import com.nathargo.suivi.domain.history.CalendarGrid
 import com.nathargo.suivi.domain.history.Period
 import com.nathargo.suivi.domain.history.StatMetric
 import com.nathargo.suivi.domain.history.StatsAggregation
+import com.nathargo.suivi.ui.common.SyncPullToRefresh
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -90,6 +91,7 @@ fun DetailScreen(
         if (!viewModel.popDrillDown()) onBack()
     }
 
+    SyncPullToRefresh(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -359,6 +361,7 @@ fun DetailScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
     }
 
     if (showDatePicker) {

@@ -22,6 +22,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nathargo.suivi.domain.activity.Terrain
 import com.nathargo.suivi.ui.common.IndicatorIcons
+import com.nathargo.suivi.ui.common.SyncPullToRefresh
 import com.nathargo.suivi.ui.detail.originLabel
 import java.time.Instant
 import java.time.ZoneId
@@ -41,6 +42,7 @@ fun ActivityDetailScreen(
     val dateFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE)
     val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
 
+    SyncPullToRefresh(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -140,6 +142,7 @@ fun ActivityDetailScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
     }
 }
 

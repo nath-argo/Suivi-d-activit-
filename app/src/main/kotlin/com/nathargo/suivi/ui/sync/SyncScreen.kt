@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Card
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -26,9 +27,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.health.connect.client.PermissionController
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nathargo.suivi.data.sync.SyncRecordType
+import com.nathargo.suivi.ui.common.SyncPullToRefresh
 import com.nathargo.suivi.ui.detail.originLabel
 import java.time.Instant
 import java.time.LocalDate
@@ -49,7 +53,11 @@ fun SyncScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val dateFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.FRANCE)
     val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
+    val permissionLauncher = rememberLauncherForActivityResult(
+        PermissionController.createRequestPermissionResultContract(),
+    ) { granted -> viewModel.onPermissionsResult(granted) }
 
+    SyncPullToRefresh(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -87,6 +95,22 @@ fun SyncScreen(
                     )
                     state.syncState.error?.let {
                         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (!state.syncState.available) {
+                        Text(
+                            "Santé Connect n'est pas disponible sur cet appareil.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else if (!state.syncState.permissionsGranted) {
+                        Text(
+                            "Autorisations de lecture Santé Connect manquantes : la synchronisation est bloquée.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Button(onClick = {
+                            permissionLauncher.launch(viewModel.healthConnectPermissions)
+                        }) { Text("Connecter Santé Connect") }
                     }
                     OutlinedButton(onClick = viewModel::syncNow) { Text("Synchroniser maintenant") }
                 }
@@ -174,6 +198,7 @@ fun SyncScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
             }
         }
+    }
     }
 }
 
