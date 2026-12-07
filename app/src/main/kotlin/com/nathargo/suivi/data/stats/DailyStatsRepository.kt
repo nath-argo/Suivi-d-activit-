@@ -14,6 +14,7 @@ import com.nathargo.suivi.domain.calories.ContinuousWalk
 import com.nathargo.suivi.domain.history.DailyStats
 import com.nathargo.suivi.domain.history.StatsProvenance
 import com.nathargo.suivi.domain.model.Profile
+import com.nathargo.suivi.domain.results.DayLinePolicy
 import com.nathargo.suivi.domain.steps.StepMetrics
 import com.nathargo.suivi.log.SuiviLog
 import kotlinx.coroutines.CoroutineScope
@@ -64,11 +65,20 @@ class DailyStatsRepository @Inject constructor(
     private suspend fun recomputeToday(stepsState: DailyStepsState, profile: Profile?) {
         if (stepsState.sensorState !is StepSensorState.Reading) return
         // Priorité à l'import filtré (une seule source de référence, D10) : si
-        // la journée est déjà couverte par Santé Connect, le téléphone ne
-        // réécrit pas la ligne — tuiles et graphiques restent cohérents.
+        // la journée est couverte par Santé Connect ET que sa ligne est fraîche
+        // (réécrite par le rafraîchissement périodique), le téléphone ne la
+        // réécrit pas. Une ligne HC qui n'est plus mise à jour pendant la
+        // fenêtre de fraîcheur signifie que Santé Connect n'a rien de plus
+        // récent : le podomètre reprend le comptage, sinon les indicateurs du
+        // jour resteraient figés sur la valeur du matin toute la journée.
         val existing = dao.byDate(LocalDate.now().toString())
         if (existing != null && existing.provenance == StatsProvenance.HEALTH_CONNECT.name &&
-            (existing.steps > 0 || existing.netKcal > 0.0)
+            (existing.steps > 0 || existing.netKcal > 0.0) &&
+            DayLinePolicy.healthConnectLineIsFresh(
+                updatedAtMillis = existing.updatedAtMillis,
+                nowMillis = System.currentTimeMillis(),
+                freshWindowMillis = HC_LINE_FRESH_WINDOW_MS,
+            )
         ) {
             return
         }
@@ -169,5 +179,9 @@ class DailyStatsRepository @Inject constructor(
 
     private companion object {
         const val TAG = "DailyStats"
+
+        /** Fenêtre de fraîcheur d'une ligne du jour d'origine Santé Connect : 3 ticks
+         * du rafraîchissement (3 min) + marge. Au-delà, le téléphone reprend le jour. */
+        const val HC_LINE_FRESH_WINDOW_MS = 10 * 60_000L
     }
 }
