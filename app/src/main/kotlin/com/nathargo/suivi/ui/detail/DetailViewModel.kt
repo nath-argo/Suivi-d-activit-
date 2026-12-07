@@ -78,10 +78,9 @@ data class DayLap(
     /** Vrai si la distance vient des enregistrements mesurés (non estimée). */
     val distanceMeasured: Boolean,
     val netKcal: Double,
-    /** Séance recouvrant le lap (lien vers la fiche d'activité), sinon null. */
+    /** Séance recouvrant le lap (lien vers la fiche d'activité), sinon null.
+    *  Un lap couvert n'est pas répété : la séance représente sa période. */
     val linkedSessionId: String?,
-    /** Vrai si le lap est couvert par une séance sportive (elle le représente dans la liste). */
-    val coveredBySport: Boolean,
 )
 
 /** Contenu spécifique à la vue Jour : barres horaires + laps + sessions. */
@@ -468,9 +467,10 @@ class DetailViewModel @Inject constructor(
         val sessionRows = sessions
             .filter { entity ->
                 when (metric) {
-                    // Pas : séances sportives en liste ; la marche quotidienne
-                    // est portée par les laps de temps.
-                    StatMetric.STEPS -> runCatching { ActivityType.valueOf(entity.typeName) }
+                    // Pas : toute séance porteuse de pas représente sa période
+                    // (les laps couverts ne sont pas répétés) ; la marche
+                    // quotidienne est portée par les laps de temps.
+                    StatMetric.STEPS -> entity.steps > 0 || runCatching { ActivityType.valueOf(entity.typeName) }
                         .getOrDefault(ActivityType.OTHER).isSport
                     StatMetric.DISTANCE_KM -> entity.distanceKm > 0.0
                     // Énergie : toutes les séances du jour apparaissent, la
@@ -601,8 +601,6 @@ class DetailViewModel @Inject constructor(
                 distanceMeasured = measured,
                 netKcal = netKcal,
                 linkedSessionId = covering?.id,
-                coveredBySport = covering?.let { runCatching { ActivityType.valueOf(it.typeName) }
-                    .getOrDefault(ActivityType.OTHER).isSport } == true,
             )
         }
     }

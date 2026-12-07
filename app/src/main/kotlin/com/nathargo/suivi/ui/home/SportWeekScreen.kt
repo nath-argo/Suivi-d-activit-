@@ -316,7 +316,9 @@ fun SportWeekScreen(
                     add(activity.timeText)
                     if (activity.distanceKm > 0.0) add("%.2f km".format(Locale.FRANCE, activity.distanceKm))
                     if (activity.kcal > 0.0) add("%.0f kcal".format(Locale.FRANCE, activity.kcal))
-                    if (activity.steps > 0) add("%,d pas".format(Locale.FRANCE, activity.steps))
+                    if (activity.steps > 0 && activity.type() == ActivityType.HIKING) {
+                        add("%,d pas".format(Locale.FRANCE, activity.steps))
+                    }
                 }
                 Text(
                     parts.joinToString(" · "),

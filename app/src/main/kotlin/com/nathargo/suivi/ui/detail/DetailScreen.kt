@@ -545,7 +545,7 @@ private fun DaySourcesCard(
                             )
                         }
                         dayDetail.laps
-                            .filter { it.steps > 0 && !it.coveredBySport }
+                            .filter { it.steps > 0 && it.linkedSessionId == null }
                             .forEach { lap ->
                                 add(
                                     DetailEntry(
@@ -634,7 +634,7 @@ private fun DaySourcesCard(
                                     StatMetric.DISTANCE_KM -> it.distanceKm > 0.0
                                     else -> it.netKcal > 0.0
                                 }
-                                hasData && !it.coveredBySport
+                                hasData && it.linkedSessionId == null
                             }
                             .forEach { lap ->
                                 val valueText = when (state.metric) {

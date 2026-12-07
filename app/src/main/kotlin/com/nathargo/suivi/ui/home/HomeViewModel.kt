@@ -14,8 +14,13 @@ import com.nathargo.suivi.data.stats.DailyStatsRepository
 import com.nathargo.suivi.data.sync.SyncManager
 import com.nathargo.suivi.data.sync.SyncManager.SyncState
 import com.nathargo.suivi.domain.activity.SportDays
+import com.nathargo.suivi.domain.activity.ActivityType
+import com.nathargo.suivi.domain.calories.WalkingCalories
+import com.nathargo.suivi.domain.history.TimedValue
 import com.nathargo.suivi.domain.results.DailyResult
 import com.nathargo.suivi.domain.model.Profile
+import com.nathargo.suivi.domain.steps.StepLaps
+import com.nathargo.suivi.domain.steps.StepMetrics
 import com.nathargo.suivi.log.SuiviLog
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.DayOfWeek
@@ -88,6 +93,8 @@ data class TodayActivityRow(
     val isSport: Boolean,
     /** Vrai si la ligne est une estimation téléphone (marche quotidienne). */
     val estimated: Boolean,
+    /** Début de la période (tri de la liste du plus récent au plus ancien). */
+    val startMillis: Long = 0L,
 )
 
 /**
@@ -162,13 +169,28 @@ class HomeViewModel @Inject constructor(
         dailyResultsRepository.observeDay(day)
     }
 
+    /**
+     * Timeline du jour (laps de pas + distance mesurée) : relue à chaque
+     * changement de jour et à chaque mise à jour des séances (donc après
+     * chaque synchro, la table activity_sessions étant observée par Room).
+     */
+    private val todayTimeline = combine(dayAnchor, weekSessions) { day, _ -> day }
+        .flatMapLatest { day ->
+            flow {
+                val timeline = runCatching { healthConnectRepository.readDayTimeline(day) }
+                    .onFailure { SuiviLog.w("HomeVM", "timeline $day indisponible : ${it.message}") }
+                    .getOrNull()
+                emit(timeline)
+            }
+        }
+
     private val baseState: StateFlow<HomeUiState> = combine(
         todayResults,
         profileRepository.profile,
         dailyStepsRepository.observe(),
         healthConnect,
-        weekSessions,
-    ) { todayResult, profile, stepsState, hc, sessions ->
+        combine(weekSessions, todayTimeline) { sessions, timeline -> sessions to timeline },
+    ) { todayResult, profile, stepsState, hc, (sessions, timeline) ->
         val sessionDays = sessions.map { session ->
             SportDays.SessionDay(
                 date = Instant.ofEpochMilli(session.startMillis)
@@ -178,7 +200,7 @@ class HomeViewModel @Inject constructor(
         }
         val dayFormatter = DateTimeFormatter.ofPattern("EEE d", Locale.FRANCE)
         HomeUiState(
-            todayActivities = buildTodayActivities(todayResult, profile, sessions),
+            todayActivities = buildTodayActivities(todayResult, profile, sessions, timeline),
             profile = profile,
             todayResult = todayResult,
             sensorState = stepsState.sensorState,
@@ -216,22 +238,29 @@ class HomeViewModel @Inject constructor(
     )
 
     /**
-     * Activités du jour : sessions importées (heure début-fin, distance,
-     * calories) puis la marche quotidienne du téléphone, estimée (règle D4 :
-     * les pas des sessions sportives ne sont pas recomptés dans la marche).
+     * Activités du jour, sans aucun doublon ni superposition horaire :
+     * 1. « Marche quotidienne total » (recap de la couche résultat : pas,
+     *    distance, kcal nettes de tous les laps de marche) ;
+     * 2. les activités ligne par ligne, du plus récent au plus ancien :
+     *    chaque lap de marche (début-fin, pas, kcal, distance) et chaque
+     *    séance importée (nom, début-fin, kcal, distance) — un lap couvert
+     *    par une séance n'est jamais répété, la séance le représente.
      */
     private fun buildTodayActivities(
         todayResult: DailyResult?,
         profile: Profile?,
         weekSessions: List<ActivitySessionEntity>,
+        timeline: HealthConnectRepository.DayTimeline?,
     ): List<TodayActivityRow> {
         val today = LocalDate.now().toString()
         val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
         val zone = ZoneId.systemDefault()
+        val todaySessions = weekSessions.filter { it.day == today }
 
-        // Du plus récent au plus ancien sur la journée.
-        val sessionRows = weekSessions
-            .filter { it.day == today }
+        // Séances importées du jour, du plus récent au plus ancien. Le pas
+        // n'est affiché que pour la famille marche (marche, randonnée) : pour
+        // les autres entraînements il doublonne le podomètre du téléphone.
+        val sessionRows = todaySessions
             .sortedByDescending { it.startMillis }
             .map { session ->
                 val type = activitySessionRepository.typeOf(session)
@@ -248,42 +277,100 @@ class HomeViewModel @Inject constructor(
                     durationText = durationText(session.endMillis - session.startMillis),
                     distanceKm = session.distanceKm,
                     kcal = session.activeKcal.takeIf { it > 0.0 } ?: session.totalKcal,
-                    steps = session.steps.takeIf { it > 0 },
+                    steps = session.steps.takeIf { it > 0 && type.isWalkingFamily() },
                     avgSpeedKmh = session.avgSpeedKmh,
                     isSport = type.isSport,
                     estimated = false,
                     typeName = type.name,
+                    startMillis = session.startMillis,
                 )
             }
 
-        val result = todayResult ?: return sessionRows
-        if (result.walkingSteps <= 0) return sessionRows
+        // Laps de marche quotidienne hors séances : aucun chevauchement avec
+        // une ligne de séance (la séance couvrante représente la période).
+        val stepTimed = timeline?.stepSpans.orEmpty().map {
+            TimedValue(it.startMillis, it.endMillis, it.value, it.dataOrigin)
+        }
+        val distanceTimed = timeline?.distanceSpans.orEmpty().map {
+            TimedValue(it.startMillis, it.endMillis, it.value, it.dataOrigin)
+        }
+        val heightCm = profile?.heightCm?.takeIf { it > 0.0 }
+        val weightKg = profile?.weightKg?.takeIf { it > 0.0 }
+        val bmrPerHour = (todayResult?.bmrKcal ?: 0.0) / 24.0
+        val lapRows = StepLaps.usefulLaps(stepTimed, distanceTimed)
+            .mapNotNull { lap ->
+                if (todaySessions.any { session ->
+                        lap.startMillis < session.endMillis && lap.endMillis > session.startMillis
+                    }
+                ) {
+                    return@mapNotNull null
+                }
+                val measured = lap.distanceKm > 0.0
+                val distanceKm = when {
+                    measured -> lap.distanceKm
+                    heightCm != null -> StepMetrics.distanceKm(lap.steps, heightCm)
+                    else -> 0.0
+                }
+                val durationMinutes = (lap.endMillis - lap.startMillis).coerceAtLeast(0L) / 60_000.0
+                val netKcal = if (weightKg != null && durationMinutes > 0.0) {
+                    WalkingCalories.netLap(
+                        steps = lap.steps,
+                        distanceKm = distanceKm,
+                        durationMinutes = durationMinutes,
+                        weightKg = weightKg,
+                        bmrPerHour = bmrPerHour,
+                    )
+                } else {
+                    0.0
+                }
+                if (lap.steps <= 0 && distanceKm <= 0.0 && netKcal <= 0.0) return@mapNotNull null
+                TodayActivityRow(
+                    label = "Marche",
+                    typeName = "WALKING",
+                    sessionId = null,
+                    timeText = "%s → %s".format(
+                        Locale.FRANCE,
+                        timeFormatter.format(Instant.ofEpochMilli(lap.startMillis).atZone(zone)),
+                        timeFormatter.format(Instant.ofEpochMilli(lap.endMillis).atZone(zone)),
+                    ),
+                    durationText = durationText(lap.endMillis - lap.startMillis),
+                    distanceKm = distanceKm,
+                    kcal = netKcal,
+                    steps = lap.steps.takeIf { it > 0 },
+                    avgSpeedKmh = 0.0,
+                    isSport = false,
+                    estimated = true,
+                    startMillis = lap.startMillis,
+                )
+            }
 
-        // Distance de la couche résultat : mesurée sinon estimée par la
-        // foulée (même règle que les onglets de détail).
-        val walkingDistanceKm = result.walkingDistanceKm
-        // Calories de marche estimées : activité nette du jour moins les
-        // sessions sportives (jamais comptées deux fois, règle C2/D4).
-        val walkingKcal = (result.netKcal - result.sportKcal).coerceAtLeast(0.0)
+        // Recap « Marche quotidienne total » en tête de liste : regroupe les
+        // valeurs de tous les laps de marche (couche résultat, règle D4).
+        val recap = todayResult
+            ?.takeIf { it.walkingSteps > 0 }
+            ?.let { result ->
+                TodayActivityRow(
+                    label = "Marche quotidienne total",
+                    typeName = "WALKING",
+                    sessionId = null,
+                    timeText = "Journée",
+                    durationText = "",
+                    distanceKm = result.walkingDistanceKm,
+                    kcal = (result.netKcal - result.sportKcal).coerceAtLeast(0.0),
+                    steps = result.walkingSteps,
+                    avgSpeedKmh = 0.0,
+                    isSport = false,
+                    estimated = true,
+                )
+            }
 
-        // La marche du quotidien est récapitulée en tête de liste, avant
-        // les séances importées.
-        return listOf(
-            TodayActivityRow(
-                label = "Marche (journée, hors séances)",
-                typeName = "WALKING",
-                sessionId = null,
-                timeText = "Journée",
-                durationText = "",
-                distanceKm = walkingDistanceKm,
-                kcal = walkingKcal,
-                steps = result.walkingSteps,
-                avgSpeedKmh = 0.0,
-                isSport = false,
-                estimated = true,
-            ),
-        ) + sessionRows
+        return listOfNotNull(recap) +
+            (lapRows + sessionRows).sortedByDescending { it.startMillis }
     }
+
+    /** Famille marche : le pas y est un indicateur fiable, hors doublon. */
+    private fun ActivityType.isWalkingFamily(): Boolean =
+        this == ActivityType.WALKING || this == ActivityType.HIKING
 
     /** Durée lisible : « 1 h 05 » au-delà d'une heure, sinon « 42 min ». */
     private fun durationText(durationMillis: Long): String {
