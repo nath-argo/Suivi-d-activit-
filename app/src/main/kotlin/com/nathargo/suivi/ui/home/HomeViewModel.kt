@@ -172,17 +172,28 @@ class HomeViewModel @Inject constructor(
     /**
      * Timeline du jour (laps de pas + distance mesurée) : relue à chaque
      * changement de jour et à chaque mise à jour des séances (donc après
-     * chaque synchro, la table activity_sessions étant observée par Room).
+     * chaque synchro). Découplée de l'état principal avec une valeur initiale
+     * null : les tuiles et les totaux ne doivent JAMAIS attendre la lecture
+     * Santé Connect pour s'afficher (un appel lent ou suspendu ne peut plus
+     * bloquer l'émission de l'état — régression V1.16).
      */
-    private val todayTimeline = combine(dayAnchor, weekSessions) { day, _ -> day }
-        .flatMapLatest { day ->
-            flow {
-                val timeline = runCatching { healthConnectRepository.readDayTimeline(day) }
-                    .onFailure { SuiviLog.w("HomeVM", "timeline $day indisponible : ${it.message}") }
-                    .getOrNull()
-                emit(timeline)
+    private val todayTimeline: StateFlow<HealthConnectRepository.DayTimeline?> =
+        combine(dayAnchor, weekSessions) { day, _ -> day }
+            .flatMapLatest { day ->
+                flow {
+                    val timeline = kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                        runCatching { healthConnectRepository.readDayTimeline(day) }
+                            .onFailure { SuiviLog.w("HomeVM", "timeline $day indisponible : ${it.message}") }
+                            .getOrNull()
+                    }
+                    emit(timeline)
+                }
             }
-        }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = null,
+            )
 
     private val baseState: StateFlow<HomeUiState> = combine(
         todayResults,
@@ -251,16 +262,24 @@ class HomeViewModel @Inject constructor(
         profile: Profile?,
         weekSessions: List<ActivitySessionEntity>,
         timeline: HealthConnectRepository.DayTimeline?,
-    ): List<TodayActivityRow> {
-        val today = LocalDate.now().toString()
+    ): List<TodayActivityRow> = runCatching {
+        buildTodayActivitiesInternal(todayResult, profile, weekSessions, timeline)
+    }.getOrElse { failure ->
+        // Repli : un cas limite de parsing des laps ne doit jamais priver
+        // l'utilisateur des tuiles ni de la liste (séances seules).
+        SuiviLog.e("HomeVM", "liste activités du jour en repli", failure)
+        buildSessionRows(weekSessions.filter { it.day == LocalDate.now().toString() })
+    }
+
+    /** Séances importées du jour (lignes de repli comme de liste normale). */
+    private fun buildSessionRows(todaySessions: List<ActivitySessionEntity>): List<TodayActivityRow> {
         val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
         val zone = ZoneId.systemDefault()
-        val todaySessions = weekSessions.filter { it.day == today }
 
         // Séances importées du jour, du plus récent au plus ancien. Le pas
         // n'est affiché que pour la famille marche (marche, randonnée) : pour
         // les autres entraînements il doublonne le podomètre du téléphone.
-        val sessionRows = todaySessions
+        return todaySessions
             .sortedByDescending { it.startMillis }
             .map { session ->
                 val type = activitySessionRepository.typeOf(session)
@@ -285,6 +304,19 @@ class HomeViewModel @Inject constructor(
                     startMillis = session.startMillis,
                 )
             }
+    }
+
+    private fun buildTodayActivitiesInternal(
+        todayResult: DailyResult?,
+        profile: Profile?,
+        weekSessions: List<ActivitySessionEntity>,
+        timeline: HealthConnectRepository.DayTimeline?,
+    ): List<TodayActivityRow> {
+        val today = LocalDate.now().toString()
+        val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
+        val zone = ZoneId.systemDefault()
+        val todaySessions = weekSessions.filter { it.day == today }
+        val sessionRows = buildSessionRows(todaySessions)
 
         // Laps de marche quotidienne hors séances : aucun chevauchement avec
         // une ligne de séance (la séance couvrante représente la période).
