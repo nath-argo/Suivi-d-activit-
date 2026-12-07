@@ -13,6 +13,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -31,6 +32,7 @@ import com.nathargo.suivi.domain.format.DecimalInput
  */
 @Composable
 fun ObjectivesScreen(
+    onClose: () -> Unit = {},
     viewModel: ObjectivesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -106,23 +108,37 @@ fun ObjectivesScreen(
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (state.saved) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Bien enregistré",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(onClick = {
+                    viewModel.confirm()
+                    onClose()
+                }) { Text("OK") }
+                TextButton(onClick = viewModel::revert) { Text("Annuler") }
+            }
+        } else {
             Button(
                 onClick = viewModel::save,
                 enabled = state.inputsValid,
+                modifier = Modifier.fillMaxWidth(),
             ) { Text("Enregistrer les objectifs") }
         }
 
-        when {
-            state.error != null -> Text(
-                state.error.orEmpty(),
+        state.error?.let {
+            Text(
+                it,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
-            )
-            state.saved -> Text(
-                "Objectifs enregistrés",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
             )
         }
     }

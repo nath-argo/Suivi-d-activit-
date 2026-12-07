@@ -1,8 +1,6 @@
 package com.nathargo.suivi.ui.home
 
 import android.Manifest
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,7 +27,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,10 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.health.connect.client.PermissionController
 import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,7 +59,6 @@ fun HomeScreen(
     onOpenActivity: (String) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenSportWeek: () -> Unit,
-    onOpenObjectives: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -79,12 +73,6 @@ fun HomeScreen(
         if (refused.isNotEmpty()) {
             SuiviLog.w("Home", "permissions refusées : $refused")
         }
-    }
-
-    val healthConnectLauncher = rememberLauncherForActivityResult(
-        PermissionController.createRequestPermissionResultContract(),
-    ) { granted ->
-        viewModel.onHealthConnectPermissionsResult(granted)
     }
 
     // Synchro par tirage vers le bas (gestuelle standard Android) ; la synchro
@@ -192,7 +180,7 @@ fun HomeScreen(
             ) {
                 ColoredMetricCard(
                     title = "Nombre de pas",
-                    value = "%,d".format(Locale.FRANCE, state.todayResult?.steps ?: 0),
+                    value = "%,d pas".format(Locale.FRANCE, state.todayResult?.steps ?: 0),
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     onClick = { onOpenDetail("STEPS") },
@@ -224,18 +212,7 @@ fun HomeScreen(
             onClick = onOpenSportWeek,
         )
 
-        TextButton(onClick = onOpenObjectives) {
-            Text("Objectifs d'activité")
-        }
-
         TodayActivitiesCard(activities = state.todayActivities, onOpenActivity = onOpenActivity)
-
-        if (!state.healthConnect.available || !state.healthConnect.permissionsGranted) {
-            HealthConnectCard(
-                healthConnect = state.healthConnect,
-                onConnect = { healthConnectLauncher.launch(viewModel.healthConnectPermissions) },
-            )
-        }
 
         when (val sensor = state.sensorState) {
             is StepSensorState.Unavailable -> Text(
@@ -444,7 +421,11 @@ private fun ColoredMetricCard(
                     icon?.invoke()
                     Text(title, style = MaterialTheme.typography.labelLarge)
                 }
-                Text(value, style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    value,
+                    style = MaterialTheme.typography.headlineLarge,
+                    maxLines = 2,
+                )
             }
             objective?.let {
                 Text(
@@ -452,55 +433,6 @@ private fun ColoredMetricCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = contentColor.copy(alpha = 0.8f),
                 )
-            }
-        }
-    }
-}
-
-/** Carte Health Connect : état de la synchro automatique, connexion ou installation. */
-@Composable
-private fun HealthConnectCard(
-    healthConnect: HealthConnectState,
-    onConnect: () -> Unit,
-) {
-    val context = LocalContext.current
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Santé Connect", style = MaterialTheme.typography.titleMedium)
-            when {
-                !healthConnect.available -> {
-                    Text(
-                        "Santé Connect n'est pas disponible sur cet appareil. Installez l'app " +
-                            "Santé Connect (Play Store), puis ouvrez-la et autorisez Suivi d'activité " +
-                            "à lire les pas, la distance et les calories. Sans elle, l'app ne peut pas " +
-                            "accéder aux données comptées par les autres applications (Google Fit…).",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Button(onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.apps.healthdata")),
-                            )
-                        }.onFailure {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata")),
-                            )
-                        }
-                    }) { Text("Installer Santé Connect") }
-                }
-
-                !healthConnect.permissionsGranted -> {
-                    Text(
-                        "Connectez Santé Connect pour importer automatiquement l'historique passé " +
-                            "(pas, distance, calories, activités des autres apps). Lecture seule.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    healthConnect.error?.let {
-                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-                    Button(onClick = onConnect) { Text("Connecter Santé Connect") }
-                }
-
             }
         }
     }

@@ -26,7 +26,7 @@ data class ObjectivesUiState(
     val weeklySportDays: String = "",
     val targetWeightKg: String = "",
     val targetBodyFatPercent: String = "",
-    /** Vrai dès que la sauvegarde a réussi (accusé affiché sous le bouton). */
+    /** Vrai dès que l'enregistrement est confirmé (accusé + OK / Annuler). */
     val saved: Boolean = false,
     /** Message d'erreur de sauvegarde (échec exceptionnel de la base). */
     val error: String? = null,
@@ -76,22 +76,15 @@ class ObjectivesViewModel @Inject constructor(
 
     private val loaded = MutableStateFlow(false)
 
+    /** Objectifs en attente de confirmation (OK persiste, Annuler abandonne). */
+    private val pending = MutableStateFlow<ObjectiveEntity?>(null)
+
     val uiState: StateFlow<ObjectivesUiState> = combine(draft, objectivesRepository.objectives) {
         current,
         savedObjectives,
         ->
         if (!loaded.value) {
-            val initial = current.copy(
-                dailySteps = savedObjectives.dailySteps.takeIf { it > 0 }?.toString() ?: "",
-                dailyDistanceKm = savedObjectives.dailyDistanceKm.takeIf { it > 0.0 }
-                    ?.formatFrench() ?: "",
-                dailyKcal = savedObjectives.dailyKcal.takeIf { it > 0.0 }?.formatFrench() ?: "",
-                weeklySportDays = savedObjectives.weeklySportDays.takeIf { it > 0 }?.toString() ?: "",
-                targetWeightKg = savedObjectives.targetWeightKg.takeIf { it > 0.0 }
-                    ?.formatFrench() ?: "",
-                targetBodyFatPercent = savedObjectives.targetBodyFatPercent.takeIf { it > 0.0 }
-                    ?.formatFrench() ?: "",
-            )
+            val initial = fromEntity(savedObjectives)
             loaded.value = true
             draft.value = initial
             initial
@@ -120,20 +113,47 @@ class ObjectivesViewModel @Inject constructor(
     fun onTargetBodyFatChange(value: String) =
         update { it.copy(targetBodyFatPercent = value, saved = false) }
 
-    /** Sauvegarde : bloquée si une saisie est au format interdit. */
+    /**
+     * Enregistre : l'écriture en base est différée à la confirmation (OK).
+     * Bloquée si une saisie est au format interdit.
+     */
     fun save() {
         val current = draft.value
         if (!current.inputsValid) return
+        pending.value = current.toEntity()
+        draft.update { it.copy(saved = true, error = null) }
+    }
+
+    /** Confirme l'enregistrement : écrit en base (l'écran retourne à l'accueil). */
+    fun confirm() {
+        val entity = pending.value ?: return
+        pending.value = null
         viewModelScope.launch {
-            runCatching {
-                objectivesRepository.save(current.toEntity(objectivesRepository.current()))
-            }.onSuccess {
-                draft.update { it.copy(saved = true, error = null) }
-            }.onFailure { failure ->
-                draft.update { it.copy(error = "Sauvegarde impossible : ${failure.message}") }
-            }
+            runCatching { objectivesRepository.save(entity) }
+                .onFailure { failure ->
+                    draft.update { it.copy(error = "Sauvegarde impossible : ${failure.message}") }
+                }
         }
     }
+
+    /** Annule : retour aux valeurs enregistrées précédemment, restées en base. */
+    fun revert() {
+        pending.value = null
+        viewModelScope.launch {
+            val savedEntity = runCatching { objectivesRepository.current() }
+                .getOrDefault(ObjectiveEntity())
+            draft.value = fromEntity(savedEntity)
+        }
+    }
+
+    private fun fromEntity(entity: ObjectiveEntity): ObjectivesUiState = ObjectivesUiState(
+        dailySteps = entity.dailySteps.takeIf { it > 0 }?.toString() ?: "",
+        dailyDistanceKm = entity.dailyDistanceKm.takeIf { it > 0.0 }?.formatFrench() ?: "",
+        dailyKcal = entity.dailyKcal.takeIf { it > 0.0 }?.formatFrench() ?: "",
+        weeklySportDays = entity.weeklySportDays.takeIf { it > 0 }?.toString() ?: "",
+        targetWeightKg = entity.targetWeightKg.takeIf { it > 0.0 }?.formatFrench() ?: "",
+        targetBodyFatPercent = entity.targetBodyFatPercent.takeIf { it > 0.0 }?.formatFrench() ?: "",
+    )
 
     private fun update(transform: (ObjectivesUiState) -> ObjectivesUiState) {
         draft.update(transform)
@@ -143,4 +163,5 @@ class ObjectivesViewModel @Inject constructor(
         val rounded = (this * 100).toInt() / 100.0
         return if (rounded % 1.0 == 0.0) rounded.toInt().toString() else rounded.toString().replace('.', ',')
     }
+
 }
