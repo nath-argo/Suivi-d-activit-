@@ -25,7 +25,7 @@ class SuiviApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         SuiviLog.debugEnabled = BuildConfig.DEBUG
-        SuiviLog.i("App", "démarrage V0.2.5 (une seule source de référence, graphes simplifiés, fiche activité)")
+        SuiviLog.i("App", "démarrage V0.2.6 (import filtré prioritaire, calcul sport MET, activités cliquables)")
 
         applicationScope.launch {
             dailyStepsRepository.observe().collect { }
@@ -33,10 +33,14 @@ class SuiviApplication : Application() {
         applicationScope.launch {
             dailyStatsRepository.todayPhoneUpdates().collect { }
         }
-        // Synchro automatique au démarrage (silencieuse si non connecté).
+        // Synchro automatique au démarrage puis toutes les 15 min tant que
+        // l'appli tourne (idempotente : relançable sans doublon, CDC §0).
         applicationScope.launch {
-            runCatching { syncManager.syncNow() }
-                .onFailure { SuiviLog.e("App", "synchro automatique impossible", it) }
+            while (true) {
+                runCatching { syncManager.syncNow() }
+                    .onFailure { SuiviLog.e("App", "synchro automatique impossible", it) }
+                kotlinx.coroutines.delay(15 * 60 * 1000L)
+            }
         }
     }
 }

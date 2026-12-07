@@ -63,6 +63,15 @@ class DailyStatsRepository @Inject constructor(
 
     private suspend fun recomputeToday(stepsState: DailyStepsState, profile: Profile?) {
         if (stepsState.sensorState !is StepSensorState.Reading) return
+        // Priorité à l'import filtré (une seule source de référence, D10) : si
+        // la journée est déjà couverte par Santé Connect, le téléphone ne
+        // réécrit pas la ligne — tuiles et graphiques restent cohérents.
+        val existing = dao.byDate(LocalDate.now().toString())
+        if (existing != null && existing.provenance == StatsProvenance.HEALTH_CONNECT.name &&
+            (existing.steps > 0 || existing.netKcal > 0.0)
+        ) {
+            return
+        }
         val today = LocalDate.now()
         val steps = stepsState.steps
 
@@ -92,18 +101,13 @@ class DailyStatsRepository @Inject constructor(
     }
 
     /**
-     * Jour courant depuis Health Connect, uniquement si le podomètre du téléphone
-     * est inaccessible (capteur absent ou permission refusée). N'écrase jamais une
-     * ligne téléphone déjà alimentée (idempotent, CDC §0).
+     * Jour courant depuis Health Connect (source de référence filtrée, idem
+     * Google Health) : la donnée importée remplace l'estimation téléphone dès
+     * qu'elle existe — c'est la même donnée que les graphiques et les bulles.
+     * Idempotent : réécrit toujours depuis les mêmes entrées (CDC §0).
      */
     suspend fun refreshTodayFromHealthConnect() {
         val today = LocalDate.now()
-        val existing = dao.byDate(today.toString())
-        if (existing != null && existing.provenance == StatsProvenance.PHONE.name &&
-            (existing.steps > 0 || existing.netKcal > 0.0)
-        ) {
-            return
-        }
         val todayStats = healthConnectRepository.readDailyAggregates(today, today).firstOrNull() ?: return
         dao.upsert(todayStats.toEntity())
         SuiviLog.i(TAG, "jour courant récupéré depuis Health Connect : ${todayStats.steps} pas")
@@ -119,7 +123,14 @@ class DailyStatsRepository @Inject constructor(
         val end = LocalDate.now().minusDays(1)
         val start = end.minusDays(days.toLong() - 1)
         val stats = healthConnectRepository.readDailyAggregates(start, end)
+        val importedDates = stats.map { it.date.toString() }.toSet()
         database.withTransaction {
+            // Purge des anciennes lignes importées hors source de référence
+            // (ex. valeurs gonflées par l'ancien double comptage) : un jour
+            // sans source de référence redevient « pas de donnée », jamais une somme.
+            dao.between(start.toString(), end.toString())
+                .filter { it.provenance != StatsProvenance.PHONE.name && it.date !in importedDates }
+                .forEach { dao.deleteByDate(it.date) }
             dao.upsertAll(stats.map { it.toEntity() })
         }
         SuiviLog.i(TAG, "import Health Connect terminé : ${stats.size} jours")

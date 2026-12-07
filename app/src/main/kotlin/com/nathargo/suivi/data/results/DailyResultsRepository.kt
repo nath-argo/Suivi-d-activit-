@@ -14,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 
 /**
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.map
 class DailyResultsRepository @Inject constructor(
     database: SuiviDatabase,
     activitySessionRepository: ActivitySessionRepository,
+    private val profileRepository: com.nathargo.suivi.data.profile.ProfileRepository,
 ) {
     private val dailyStatsDao = database.dailyStatsDao()
     private val sessionDao = activitySessionRepository
@@ -60,7 +62,7 @@ class DailyResultsRepository @Inject constructor(
     fun observeDay(day: LocalDate): Flow<DailyResult?> =
         observeRange(day, day).map { it.firstOrNull() }
 
-    private fun consolidate(
+    private suspend fun consolidate(
         row: com.nathargo.suivi.data.db.DailyStatsEntity,
         sessions: List<com.nathargo.suivi.data.db.ActivitySessionEntity>,
     ): DailyResult {
@@ -87,9 +89,16 @@ class DailyResultsRepository @Inject constructor(
                 activeKcal = entity.activeKcal,
                 totalKcal = entity.totalKcal,
                 origin = entity.dataOrigin,
+                avgSpeedKmh = entity.avgSpeedKmh,
             )
         }
-        return Consolidation.consolidate(importedDay, sessionInfos)
+        val profile = profileRepository.profile.firstOrNull()
+        return Consolidation.consolidate(
+            day = importedDay,
+            sessions = sessionInfos,
+            weightKg = profile?.weightKg,
+            bmrPerHour = profile?.let { com.nathargo.suivi.domain.calories.Bmr.hourly(it) } ?: 0.0,
+        )
     }
 
     companion object {

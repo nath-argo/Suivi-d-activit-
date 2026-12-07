@@ -38,6 +38,9 @@ interface DailyStatsDao {
 
     @Query("SELECT * FROM daily_stats WHERE date = :date")
     suspend fun byDate(date: String): DailyStatsEntity?
+
+    @Query("DELETE FROM daily_stats WHERE date = :date")
+    suspend fun deleteByDate(date: String)
 }
 
 /** Session d'activité importée de Health Connect (course, vélo, muscu…). */
