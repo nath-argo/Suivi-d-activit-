@@ -393,8 +393,14 @@ class HealthConnectRepository @Inject constructor(
      * Écriture des types officiels disponibles dans Santé Connect. Chaque type
      * est écrit indépendamment : sans permission pour un type, il est signalé
      * comme ignoré (jamais de plantage, jamais de conversion inventée).
+     *
+     * @param idBase base stable du clientRecordId (idéalement l'id Room de la
+     *   mesure, ex. "suivi-body-3") : modifier une mesure — même en changeant
+     *   sa date — met alors à jour les mêmes enregistrements Santé Connect au
+     *   lieu d'en créer de nouveaux (jamais de doublon, CDC §0.1). Sans idBase,
+     *   repli sur l'horodatage (comportement historique).
      */
-    suspend fun writeBodyEntry(entry: BodyEntry): BodyWriteResult {
+    suspend fun writeBodyEntry(entry: BodyEntry, idBase: String? = null): BodyWriteResult {
         val client = HealthConnectClient.getOrCreate(context)
         val granted = runCatching { client.permissionController.getGrantedPermissions() }
             .onFailure { SuiviLog.w(TAG, "lecture des permissions impossible : ${it.message}") }
@@ -404,8 +410,9 @@ class HealthConnectRepository @Inject constructor(
         val skipped = mutableListOf<String>()
 
         /** clientRecordId stable par type : traçabilité et dédoublonnage possible. */
+        val recordIdBase = idBase ?: "suivi-body-${entry.timestampMillis}"
         fun metadataFor(label: String) = Metadata.manualEntry(
-            "suivi-body-${entry.timestampMillis}-${label.lowercase(Locale.FRENCH)}",
+            "$recordIdBase-${label.lowercase(Locale.FRENCH)}",
         )
 
         suspend fun <T : androidx.health.connect.client.records.Record> write(

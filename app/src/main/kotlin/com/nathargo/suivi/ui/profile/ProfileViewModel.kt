@@ -100,15 +100,23 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val entity = bodyCompositionRepository.byId(id) ?: return@launch
-                val result = healthConnectRepository.writeBodyEntry(
-                    HealthConnectRepository.BodyEntry(
-                        timestampMillis = entity.timestampMillis,
-                        weightKg = entity.weightKg,
-                        heightCm = entity.heightCm,
-                        bodyFatPercent = entity.bodyFatPercent,
-                        boneMassKg = entity.boneMassKg,
-                    ),
-                )
+                val result = runCatching {
+                    healthConnectRepository.writeBodyEntry(
+                        HealthConnectRepository.BodyEntry(
+                            timestampMillis = entity.timestampMillis,
+                            weightKg = entity.weightKg,
+                            heightCm = entity.heightCm,
+                            bodyFatPercent = entity.bodyFatPercent,
+                            boneMassKg = entity.boneMassKg,
+                        ),
+                        idBase = "suivi-body-${entity.id}",
+                    )
+                }.onFailure {
+                    SuiviLog.w(TAG, "complétion Santé Connect impossible : ${it.message}")
+                }.getOrNull() ?: run {
+                    entryNote.value = "Santé Connect indisponible : complétion impossible pour le moment."
+                    return@launch
+                }
                 if (result.written.isNotEmpty()) {
                     bodyCompositionRepository.save(entity.copy(writtenToHealthConnect = true))
                 }
@@ -260,8 +268,20 @@ class ProfileViewModel @Inject constructor(
             entryNote.value = "Aucune valeur saisie."
             return
         }
-        if (bodyFat != null && (bodyFat < 0.0 || bodyFat > 100.0)) {
-            entryNote.value = "Masse grasse : pourcentage entre 0 et 100."
+        if (bodyFat != null && (bodyFat < 2.0 || bodyFat > 60.0)) {
+            entryNote.value = "Masse grasse : pourcentage entre 2 et 60."
+            return
+        }
+        if (muscle != null && (muscle < 10.0 || muscle > 70.0)) {
+            entryNote.value = "Masse musculaire : pourcentage entre 10 et 70."
+            return
+        }
+        if (bone != null && (bone < 1.0 || bone > 6.0)) {
+            entryNote.value = "Masse osseuse : entre 1 et 6 kg."
+            return
+        }
+        if (water != null && (water < 30.0 || water > 75.0)) {
+            entryNote.value = "Eau : pourcentage entre 30 et 75."
             return
         }
         if ((weight != null && weight <= 0.0) || (height != null && height <= 0.0)) {
@@ -282,22 +302,35 @@ class ProfileViewModel @Inject constructor(
                 )
                 val savedId = bodyCompositionRepository.save(entity)
 
-                val writeResult = healthConnectRepository.writeBodyEntry(
-                    HealthConnectRepository.BodyEntry(
-                        timestampMillis = timestamp,
-                        weightKg = weight,
-                        heightCm = height,
-                        bodyFatPercent = bodyFat,
-                        boneMassKg = bone,
-                    ),
-                )
+                // Écriture Santé Connect tolérante : une indisponibilité HC ne
+                // remet pas en cause l'enregistrement local (déjà effectué) ni
+                // la mise à jour du profil ; le message dit exactement ce qui
+                // a été écrit et ce qui ne l'a pas été.
+                val writeResult = runCatching {
+                    healthConnectRepository.writeBodyEntry(
+                        HealthConnectRepository.BodyEntry(
+                            timestampMillis = timestamp,
+                            weightKg = weight,
+                            heightCm = height,
+                            bodyFatPercent = bodyFat,
+                            boneMassKg = bone,
+                        ),
+                        // clientRecordId stable = id local : modifier la mesure
+                        // (même en changeant sa date) met à jour les mêmes
+                        // enregistrements HC au lieu d'en créer de nouveaux.
+                        idBase = "suivi-body-$savedId",
+                    )
+                }.onFailure {
+                    SuiviLog.w(TAG, "écriture Santé Connect impossible (mesure locale conservée) : ${it.message}")
+                }.getOrNull()
+
                 var finalId = savedId
-                if (writeResult.written.isNotEmpty()) {
+                if (writeResult?.written?.isNotEmpty() == true) {
                     finalId = bodyCompositionRepository.save(
                         entity.copy(id = savedId, writtenToHealthConnect = true),
                     )
                 }
-                if (writeResult.skipped.isNotEmpty()) {
+                if (writeResult?.skipped?.isNotEmpty() == true) {
                     writePermissionNeeded.value = true
                     lastSavedEntryId = finalId
                 }
@@ -306,17 +339,20 @@ class ProfileViewModel @Inject constructor(
 
                 entryNote.value = buildString {
                     append(if (draft.id == null) "Mesure ajoutée." else "Mesure modifiée.")
-                    if (writeResult.written.isNotEmpty()) {
-                        append(" Écrite dans Santé Connect : ${writeResult.written.joinToString()}.")
+                    when {
+                        writeResult == null ->
+                            append(" Santé Connect indisponible : écriture différée à la prochaine mesure.")
+                        writeResult.written.isNotEmpty() ->
+                            append(" Écrite dans Santé Connect : ${writeResult.written.joinToString()}.")
                     }
-                    if (writeResult.skipped.isNotEmpty()) {
+                    if (writeResult?.skipped?.isNotEmpty() == true) {
                         append(" Ignorés (permission manquante) : ${writeResult.skipped.joinToString()}.")
                     }
                 }
                 this@ProfileViewModel.draft.value = null
                 SuiviLog.i(
                     TAG,
-                    "mesure id=$finalId enregistrée (types écrits=${writeResult.written.size}, ignorés=${writeResult.skipped.size})",
+                    "mesure id=$finalId enregistrée (types écrits=${writeResult?.written?.size ?: 0}, ignorés=${writeResult?.skipped?.size ?: 0})",
                 )
             } catch (e: Exception) {
                 SuiviLog.e(TAG, "échec d'enregistrement de la mesure", e)
