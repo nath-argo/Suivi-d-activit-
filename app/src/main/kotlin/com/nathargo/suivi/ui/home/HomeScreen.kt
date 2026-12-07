@@ -4,7 +4,14 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,7 +21,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -35,7 +45,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -148,8 +162,9 @@ fun HomeScreen(
             )
         }
 
-        // Tuiles : chaque indicateur remplit l'espace disponible (poids
-        // élastiques, sans trou sous les blocs) et rappelle l'objectif défini.
+        // Tuiles compactes style Health/Fit : double anneau (360° = objectif),
+        // valeur colorée au centre, objectif en retrait sous la valeur ;
+        // la couleur passe (et un check apparaît) quand l'objectif est atteint.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -157,17 +172,26 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val stats = state.todayResult
-            ColoredMetricCard(
+            val kcal = stats?.totalKcal ?: 0.0
+            val steps = stats?.steps ?: 0
+            val distanceKm = stats?.distanceKm ?: 0.0
+            IndicatorTile(
                 title = "Énergie dépensée",
-                value = "%.0f kcal".format(Locale.FRANCE, stats?.totalKcal ?: 0.0),
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                value = "%.0f".format(Locale.FRANCE, kcal),
+                objective = state.objectives.dailyKcal.takeIf { it > 0.0 }
+                    ?.let { "/ %.0f".format(Locale.FRANCE, it) },
+                progress = state.objectives.dailyKcal.takeIf { it > 0.0 }
+                    ?.let { (kcal / it).toFloat().coerceIn(0f, 1f) },
+                accent = MaterialTheme.colorScheme.tertiary,
                 onClick = { onOpenDetail("CALORIES_TOTAL") },
                 icon = {
-                    Icon(IndicatorIcons.calories, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Icon(
+                        IndicatorIcons.calories,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.tertiary,
+                    )
                 },
-                objective = state.objectives.dailyKcal.takeIf { it > 0.0 }
-                    ?.let { "Objectif : %.0f kcal".format(Locale.FRANCE, it) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false),
@@ -178,28 +202,40 @@ fun HomeScreen(
                     .weight(1f, fill = false),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                ColoredMetricCard(
+                IndicatorTile(
                     title = "Nombre de pas",
-                    value = "%,d pas".format(Locale.FRANCE, state.todayResult?.steps ?: 0),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    value = "%,d".format(Locale.FRANCE, steps),
+                    objective = state.objectives.dailySteps.takeIf { it > 0 }
+                        ?.let { "/ %,d".format(Locale.FRANCE, it) },
+                    progress = state.objectives.dailySteps.takeIf { it > 0 }
+                        ?.let { (steps.toFloat() / it).coerceIn(0f, 1f) },
+                    accent = MaterialTheme.colorScheme.primary,
                     onClick = { onOpenDetail("STEPS") },
                     icon = {
-                        Icon(IndicatorIcons.steps, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(
+                            IndicatorIcons.steps,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
                     },
-                    objective = state.objectives.dailySteps.takeIf { it > 0 }
-                        ?.let { "Objectif : %,d pas".format(Locale.FRANCE, it) },
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                ColoredMetricCard(
+                IndicatorTile(
                     title = "Distance parcourue",
-                    value = "%.2f km".format(Locale.FRANCE, state.todayResult?.distanceKm ?: 0.0),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    onClick = { onOpenDetail("DISTANCE_KM") },
-                    icon = { DistanceIcon(modifier = Modifier.size(20.dp)) },
+                    value = "%.2f km".format(Locale.FRANCE, distanceKm),
                     objective = state.objectives.dailyDistanceKm.takeIf { it > 0.0 }
-                        ?.let { "Objectif : %.0f km".format(Locale.FRANCE, it) },
+                        ?.let { "/ %.0f km".format(Locale.FRANCE, it) },
+                    progress = state.objectives.dailyDistanceKm.takeIf { it > 0.0 }
+                        ?.let { (distanceKm / it).toFloat().coerceIn(0f, 1f) },
+                    accent = MaterialTheme.colorScheme.secondary,
+                    onClick = { onOpenDetail("DISTANCE_KM") },
+                    icon = {
+                        DistanceIcon(
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.secondary,
+                        )
+                    },
                     modifier = Modifier.weight(1f, fill = false),
                 )
             }
@@ -208,7 +244,6 @@ fun HomeScreen(
         SportDaysCard(
             sportDays = state.sportDays,
             dayLabels = state.sportDayLabels,
-            objectiveDays = state.objectives.weeklySportDays,
             onClick = onOpenSportWeek,
         )
 
@@ -239,7 +274,10 @@ private fun TodayActivitiesCard(
     activities: List<TodayActivityRow>,
     onOpenActivity: (String) -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+    ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Activités du jour", style = MaterialTheme.typography.titleMedium)
             if (activities.isEmpty()) {
@@ -328,13 +366,13 @@ private fun TodayActivityRow.type(): ActivityType =
 private fun SportDaysCard(
     sportDays: Int,
     dayLabels: List<String>,
-    objectiveDays: Int,
     onClick: () -> Unit,
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -346,22 +384,21 @@ private fun SportDaysCard(
                     IndicatorIcons.sportDays,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.primary,
                 )
                 Text("Sport cette semaine", style = MaterialTheme.typography.labelLarge)
             }
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("$sportDays", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    "$sportDays",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
                 Text(
                     "/ 7 par semaine",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(bottom = 4.dp),
-                )
-            }
-            if (objectiveDays > 0) {
-                Text(
-                    "Objectif : $objectiveDays",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
                 )
             }
             val labels = if (dayLabels.isEmpty()) "aucune séance synchronisée" else dayLabels.joinToString(", ")
@@ -380,7 +417,14 @@ private fun BannerCard(
     onAction: () -> Unit,
     onDismiss: (() -> Unit)?,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+    ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text, style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -393,47 +437,156 @@ private fun BannerCard(
     }
 }
 
+/**
+ * Tuile indicateur compacte (style Health/Fit) : icône Material You dans une
+ * pastille tonale, double anneau de progression (360° = objectif), valeur
+ * colorée au centre et objectif « / 13 000 » en retrait sous la valeur.
+ * À l'atteinte de l'objectif : bascule animée de couleur + check.
+ */
 @Composable
-private fun ColoredMetricCard(
+private fun IndicatorTile(
     title: String,
     value: String,
-    color: Color,
-    contentColor: Color,
+    objective: String?,
+    progress: Float?,
+    accent: Color,
     onClick: () -> Unit,
+    icon: @Composable () -> Unit,
     modifier: Modifier = Modifier,
-    icon: (@Composable () -> Unit)? = null,
-    objective: String? = null,
 ) {
+    val reached = progress != null && progress >= 1f
+    val valueColor by animateColorAsState(
+        targetValue = if (reached) MaterialTheme.colorScheme.tertiary else accent,
+        animationSpec = tween(400),
+        label = "tileValueColor",
+    )
     Card(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = color, contentColor = contentColor),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    icon?.invoke()
-                    Text(title, style = MaterialTheme.typography.labelLarge)
-                }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .background(accent.copy(alpha = 0.16f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { icon() }
                 Text(
-                    value,
-                    style = MaterialTheme.typography.headlineLarge,
-                    maxLines = 2,
+                    title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            objective?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = contentColor.copy(alpha = 0.8f),
+            ProgressRing(
+                progress = progress,
+                baseColor = accent,
+                modifier = Modifier.size(104.dp),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            value,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = valueColor,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        if (reached) {
+                            Icon(
+                                Icons.Filled.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = valueColor,
+                            )
+                        }
+                    }
+                    objective?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 14.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Double anneau de progression : piste tonale externe, arc animé (360° =
+ * objectif) et fin anneau interne décoratif ; contenu centré (valeur + objectif).
+ */
+@Composable
+private fun ProgressRing(
+    progress: Float?,
+    baseColor: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val animated by animateFloatAsState(
+        targetValue = progress ?: 0f,
+        animationSpec = tween(700, easing = FastOutSlowInEasing),
+        label = "ringProgress",
+    )
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val stroke = 6.dp.toPx()
+            val innerStroke = 2.dp.toPx()
+            val outerInset = stroke / 2
+            val outerSize = Size(size.minDimension - stroke, size.minDimension - stroke)
+            drawArc(
+                color = baseColor.copy(alpha = 0.22f),
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(outerInset, outerInset),
+                size = outerSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+            if (progress != null && progress > 0f) {
+                drawArc(
+                    color = baseColor,
+                    startAngle = -90f,
+                    sweepAngle = 360f * animated,
+                    useCenter = false,
+                    topLeft = Offset(outerInset, outerInset),
+                    size = outerSize,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+            }
+            val innerInset = outerInset + stroke + 3.dp.toPx()
+            val innerSize = size.minDimension - 2 * innerInset
+            if (innerSize > 0f) {
+                drawArc(
+                    color = baseColor.copy(alpha = 0.35f),
+                    startAngle = -90f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = Offset(innerInset, innerInset),
+                    size = Size(innerSize, innerSize),
+                    style = Stroke(width = innerStroke),
                 )
             }
         }
+        content()
     }
 }
