@@ -1,6 +1,17 @@
-# Suivi d'activité — APK V0.2.3 (Activités, synchro auto, détail dynamique)
+# Suivi d'activité — APK V0.2.6 (Activités, synchro auto, détail dynamique)
 
 APK debug construit depuis la branche [`livrable-1`](https://github.com/nath-argo/Suivi-d-activit-/tree/livrable-1) (PR #1).
+
+## Contenu V0.2.6 (0.2.6-v0, versionCode 9) — dernière version
+
+1. Télécharger [Suivi-V0.2.6-debug.apk](https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V0.2.6-debug.apk)
+2. L'ouvrir sur le téléphone (Android 9 / API 28 minimum) — s'installe par-dessus (versionCode 9)
+
+- **Barres des graphes réparées** (cause trouvée : animation jamais exécutée → barres de hauteur nulle ; supprimée, barres dessinées directement).
+- **Échelles étiquetées avec graduations** : axe vertical 0 → max (5 graduations, grille pointillée), axe horaire 0h → 24h sur la vue jour.
+- **Import Santé Connect prioritaire** : l'agrégat importé (source de référence) gagne aussi aujourd'hui ; purge des anciennes lignes doublées ; synchro périodique 15 min.
+- **Calories sportives par MET (D5)** : table MET par type/vitesse, kcal nettes, règle ±20 % source/recalculé — le total tuile reflète la consolidation.
+- **Lignes d'activités de l'accueil cliquables** vers la fiche activité ; repli « journée » quand la granularité horaire manque.
 
 ## Installation
 
