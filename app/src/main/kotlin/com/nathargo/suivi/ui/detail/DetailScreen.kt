@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DatePickerDialog
@@ -102,6 +103,9 @@ fun DetailScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(metricTitle(state.metric), style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = viewModel::goToday) {
+                    Text("Aujourd'hui")
+                }
                 IconButton(onClick = { showDatePicker = true }) {
                     Icon(Icons.Filled.Event, contentDescription = "Choisir une date")
                 }
@@ -118,6 +122,12 @@ fun DetailScreen(
             ) {
                 IconButton(onClick = { viewModel.shiftAnchor(-1) }) {
                     Icon(Icons.Filled.ChevronLeft, contentDescription = "Période précédente")
+                }
+                if (state.loading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
                 }
                 Text(
                     state.rangeLabel,
@@ -174,7 +184,9 @@ fun DetailScreen(
                             },
                             label = "chart",
                         ) {
-                            if (state.isHourly) {
+                            if (state.loading) {
+                                LoadingChart(modifier = Modifier.fillMaxWidth())
+                            } else if (state.isHourly) {
                                 val hourly = state.dayDetail?.hourly.orEmpty()
                                 BarChart(
                                     buckets = hourly.map { slot ->

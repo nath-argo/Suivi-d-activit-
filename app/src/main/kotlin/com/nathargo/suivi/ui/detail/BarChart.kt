@@ -2,9 +2,16 @@ package com.nathargo.suivi.ui.detail
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -213,6 +221,85 @@ fun BarChart(
                         fontSize = 8.sp,
                         maxLines = 1,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Squelette de chargement du graphique : barres fictives qui ondulent
+ * doucement (phase décalée par barre) pendant la lecture des données.
+ * Les vraies barres montent à la fin du chargement (BarChart).
+ */
+@Composable
+fun LoadingChart(
+    modifier: Modifier = Modifier,
+    barCount: Int = 12,
+) {
+    val waveColor = MaterialTheme.colorScheme.surfaceVariant
+    val transition = rememberInfiniteTransition(label = "loadingChart")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 2f * kotlin.math.PI.toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1100, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "wavePhase",
+    )
+
+    Column(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(CHART_HEIGHT),
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(34.dp)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End,
+            ) {
+                repeat(5) {
+                    Box(
+                        modifier = Modifier
+                            .padding(end = 2.dp)
+                            .width(20.dp)
+                            .height(6.dp)
+                            .background(waveColor, MaterialTheme.shapes.small),
+                    )
+                }
+            }
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
+                val gap = 2.dp.toPx()
+                val barWidth = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(1f)
+                val baselineY = size.height
+                val chartHeight = size.height * 0.95f
+                repeat(4) { fraction ->
+                    val y = baselineY - chartHeight * (0.25f * (fraction + 1))
+                    drawLine(
+                        waveColor,
+                        Offset(0f, y),
+                        Offset(size.width, y),
+                        1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
+                    )
+                }
+                for (i in 0 until barCount) {
+                    val oscillation = 0.5f + 0.5f * kotlin.math.sin(phase + i * 0.7f)
+                    val barHeight = chartHeight * (0.12f + 0.30f * oscillation)
+                    drawRoundRect(
+                        color = waveColor,
+                        topLeft = Offset(x = i * (barWidth + gap), y = baselineY - barHeight),
+                        size = Size(barWidth, barHeight),
+                        cornerRadius = CornerRadius(2.dp.toPx()),
                     )
                 }
             }

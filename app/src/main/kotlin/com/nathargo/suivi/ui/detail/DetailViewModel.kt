@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 
@@ -89,8 +90,10 @@ data class DayDetail(
 
 data class DetailUiState(
     val metric: StatMetric = StatMetric.STEPS,
-    val period: Period = Period.WEEK,
+    val period: Period = Period.DAY,
     val anchor: LocalDate = LocalDate.now(),
+    /** Vrai tant que les données de la période demandée ne sont pas arrivées. */
+    val loading: Boolean = true,
     val buckets: List<StatsAggregation.Bucket> = emptyList(),
     val isHourly: Boolean = false,
     val total: Double = 0.0,
@@ -165,6 +168,11 @@ class DetailViewModel @Inject constructor(
         }
     }
 
+    /** Bouton « Aujourd'hui » : revenir à la période courante, aujourd'hui. */
+    fun goToday() {
+        navState.update { it.copy(anchor = LocalDate.now(), stack = emptyList()) }
+    }
+
     /** Retour d'un drill-down ; false si la pile est vide (retour navigation). */
     fun popDrillDown(): Boolean {
         val current = navState.value
@@ -186,8 +194,13 @@ class DetailViewModel @Inject constructor(
                 flowOf(null)
             }
         combine(resultsFlow, sessionsFlow, timelineFlow, profileRepository.profile) { results, sessions, timeline, profile ->
-            buildState(nav, results, sessions, timeline, profile)
+            buildState(nav, results, sessions, timeline, profile).copy(loading = false)
         }
+            // À chaque changement de période/métrique/date : squelette immédiat
+            // (barres ondulantes) en attendant les données de la nouvelle plage.
+            .onStart {
+                emit(buildState(nav, emptyList(), emptyList(), null, null).copy(loading = true))
+            }
     }
 
     val uiState: StateFlow<DetailUiState> = uiStateFlow.stateIn(
