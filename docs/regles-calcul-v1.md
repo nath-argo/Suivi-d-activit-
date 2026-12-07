@@ -110,6 +110,21 @@ rétroactif si un poids passé est corrigé).
 Contrôle intégré conservé : ≈ 0,5 kcal/km/kg net à 5 km/h ; calibration automatique du jeu de MET
 si écart systématique (CDC §3.2).
 
+**Application v1.0 (R5 marcherie — acté)** : les calories d'activité affichées sont recalculées
+par l'app, jamais lues directement dans `ActiveCaloriesBurned`. Constat v0.2.9 sur appareil :
+Google Fit publie dans Santé Connect des calories actives gravement sous-estimées
+(21 km de marche → 192 kcal au lieu de ~970 attendus au repère 0,5 kcal/km/kg). Règle codée :
+
+- marche du jour = `WalkingCalories.dayWalk(distanceMarche, poids, BMR/h)` — distance de la
+  source de référence moins les distances des sessions sportives (D4) ; vitesse supposée
+  4,5 km/h au niveau journalier (durée réelle inconnue) ; MET par la table §5.1 ;
+  net = MET × poids × durée − BMR × durée, ≥ 0 ;
+- sans distance mesurée (0 km importé) : distance dérivée des pas (foulée 0,413 × taille) ;
+- sessions non sportives sans distance (yoga…) : calories source ajoutées telles quelles ;
+- **repli uniquement** (poids ou distance inconnus) : valeur `ActiveCaloriesBurned` importée,
+  qui reste en base comme contrôle de comparaison ;
+- la vue Jour détaille la même règle par lap (`WalkingCalories.netLap`, vitesse réelle du lap).
+
 ### 5.2 Course à pied (proposition, référentiel Compendium of Physical Activities)
 
 | Vitesse | Allure | MET |

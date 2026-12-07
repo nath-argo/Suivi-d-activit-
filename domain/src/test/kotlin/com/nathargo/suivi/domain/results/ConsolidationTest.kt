@@ -125,4 +125,69 @@ class ConsolidationTest {
         assertEquals(result.netKcal, prorated.netKcal, 1e-9)
         assertEquals(result.steps, prorated.steps)
     }
+
+    @Test
+    fun `R5 - marche journalière recalculée depuis la distance, valeur importée ignorée`() {
+        val poids = 84.4
+        val bmrHoraire = 1698.75 / 24.0
+        val result = Consolidation.consolidate(
+            day = day(steps = 27000, distanceKm = 21.0, net = 192.0, bmr = 1698.75),
+            sessions = emptyList(),
+            weightKg = poids,
+            bmrPerHour = bmrHoraire,
+        )
+        assertEquals(
+            com.nathargo.suivi.domain.calories.WalkingCalories.dayWalk(21.0, poids, bmrHoraire).netKcal,
+            result.netKcal,
+            1e-9,
+        )
+        assertTrue("21 km doivent donner ~970 kcal nettes, pas 192", result.netKcal > 800.0)
+    }
+
+    @Test
+    fun `R5 - la distance d'une session sportive sort de la marche recalculée`() {
+        val poids = 84.4
+        val bmrHoraire = 1698.75 / 24.0
+        val result = Consolidation.consolidate(
+            day = day(steps = 27000, distanceKm = 21.0, net = 192.0, bmr = 1698.75),
+            sessions = listOf(session(ActivityType.RUNNING, steps = 5000, distanceKm = 6.0)),
+            weightKg = poids,
+            bmrPerHour = bmrHoraire,
+        )
+        assertEquals(
+            com.nathargo.suivi.domain.calories.WalkingCalories.dayWalk(15.0, poids, bmrHoraire).netKcal,
+            result.netKcal - result.sportKcal,
+            1e-9,
+        )
+    }
+
+    @Test
+    fun `R5 - sans poids, repli sur la valeur importée`() {
+        val result = Consolidation.consolidate(
+            day = day(steps = 27000, distanceKm = 21.0, net = 192.0, bmr = 1698.75),
+            sessions = emptyList(),
+            weightKg = null,
+            bmrPerHour = 0.0,
+        )
+        assertEquals(192.0, result.netKcal, 1e-9)
+    }
+
+    @Test
+    fun `R5 - pas sans distance mesurée, distance dérivée de la foulée`() {
+        val poids = 84.4
+        val bmrHoraire = 1698.75 / 24.0
+        val result = Consolidation.consolidate(
+            day = day(steps = 10000, distanceKm = 0.0, net = 0.0, bmr = 1698.75),
+            sessions = emptyList(),
+            weightKg = poids,
+            bmrPerHour = bmrHoraire,
+            heightCm = 191.0,
+        )
+        val distanceEstimee = com.nathargo.suivi.domain.steps.StepMetrics.distanceKm(10000, 191.0)
+        assertEquals(
+            com.nathargo.suivi.domain.calories.WalkingCalories.dayWalk(distanceEstimee, poids, bmrHoraire).netKcal,
+            result.netKcal,
+            1e-9,
+        )
+    }
 }

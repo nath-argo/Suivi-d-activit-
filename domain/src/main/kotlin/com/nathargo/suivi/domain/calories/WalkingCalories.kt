@@ -56,6 +56,39 @@ object WalkingCalories {
         return (gross - bmrPerHour * hours).coerceAtLeast(0.0)
     }
 
+    /**
+     * Marche d'une journée entière recalculée depuis la distance (R5,
+     * regles-calcul-v1 §5.1) : vitesse supposée 4,5 km/h (durée horaire
+     * inconnue au niveau agrégat journalier), MET par [MetTable],
+     * net = brut − BMR × durée, jamais négatif.
+     */
+    data class DayWalk(
+        val distanceKm: Double,
+        val durationMinutes: Double,
+        val grossKcal: Double,
+        val netKcal: Double,
+    )
+
+    fun dayWalk(
+        distanceKm: Double,
+        weightKg: Double,
+        bmrPerHour: Double,
+        speedKmh: Double = com.nathargo.suivi.domain.calories.ContinuousWalk.ASSUMED_SPEED_KMH,
+    ): DayWalk {
+        require(distanceKm >= 0.0) { "distance doit être >= 0 km" }
+        require(weightKg > 0.0) { "poids doit être > 0 kg" }
+        val hours = if (distanceKm <= 0.0) 0.0 else distanceKm / speedKmh
+        val met = MetTable.walking(speedKmh)
+        val gross = met * weightKg * hours
+        val net = (gross - bmrPerHour * hours).coerceAtLeast(0.0)
+        return DayWalk(
+            distanceKm = distanceKm,
+            durationMinutes = hours * 60.0,
+            grossKcal = gross,
+            netKcal = net,
+        )
+    }
+
     /** Totaux d'une sortie : brut et net, en kcal. */
     data class Totals(val grossKcal: Double, val netKcal: Double)
 

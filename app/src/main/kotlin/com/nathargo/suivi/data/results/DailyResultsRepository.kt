@@ -98,6 +98,7 @@ class DailyResultsRepository @Inject constructor(
             sessions = sessionInfos,
             weightKg = profile?.weightKg,
             bmrPerHour = profile?.let { com.nathargo.suivi.domain.calories.Bmr.hourly(it) } ?: 0.0,
+            heightCm = profile?.heightCm,
         )
         // BMR (règle D3) : si l'utilisateur a renseigné sa masse grasse, la
         // formule Katch-McArdle (basée sur la masse maigre) prime — plus juste
