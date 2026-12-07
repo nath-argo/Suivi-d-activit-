@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Source
 import androidx.compose.material.icons.filled.Sync
+import androidx.health.connect.client.HealthConnectClient
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
@@ -325,19 +326,27 @@ fun SuiviApp() {
     }
 }
 
-/** Actions d'ouverture des réglages Health Connect, par ordre de préférence. */
+/**
+ * Actions d'ouverture des réglages Santé Connect, par ordre de préférence :
+ * d'abord l'action officielle du SDK androidx.health.connect, puis les
+ * actions système historiques selon la version d'Android.
+ */
 private val healthConnectSettingsActions = listOf(
+    HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS,
     "android.health.connect.action.HEALTH_HOME_SETTINGS",
     "android.settings.HEALTH_HOME_SETTINGS",
 )
 
-/** Ouverture des réglages Health Connect (premier intent qui répond). */
+/** Ouverture des réglages Santé Connect (premier intent qui répond). */
 private fun openHealthConnectSettings(context: android.content.Context) {
     healthConnectSettingsActions.firstNotNullOfOrNull { action ->
         runCatching {
-            context.startActivity(Intent(action))
-        }.getOrNull()
-    } ?: SuiviLog.w("Nav", "paramètres Health Connect inaccessibles")
+            context.startActivity(
+                Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure { SuiviLog.w("Nav", "intent $action non résolu : ${it.message}") }
+            .getOrNull()
+    } ?: SuiviLog.w("Nav", "paramètres Santé Connect inaccessibles")
 }
 
 /** Menu latéral (droite) : groupes navigation / synchronisation et données / notices. */
