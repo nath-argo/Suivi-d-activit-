@@ -94,8 +94,6 @@ fun SuiviApp() {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val chromeViewModel: ChromeViewModel = hiltViewModel()
-    val syncState by chromeViewModel.syncState.collectAsStateWithLifecycle()
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -120,7 +118,7 @@ fun SuiviApp() {
     val title = when (currentRoute) {
         Destinations.HOME -> "Activités"
         Destinations.PROFILE -> "Données corporelles"
-        Destinations.SYNC -> "Historique de synchronisation"
+        Destinations.SYNC -> "Synchro"
         Destinations.SOURCES -> "Sources"
         Destinations.ACTIVITY -> "Détail d'activité"
         Destinations.DETAIL -> "Historique"
@@ -152,23 +150,8 @@ fun SuiviApp() {
                     title = { Text(title) },
                     navigationIcon = {
                         if (currentRoute == Destinations.HOME) {
-                            Row {
-                                IconButton(
-                                    onClick = { chromeViewModel.syncNow() },
-                                    enabled = !syncState.running,
-                                ) {
-                                    if (syncState.running) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.padding(4.dp),
-                                            strokeWidth = 2.dp,
-                                        )
-                                    } else {
-                                        Icon(Icons.Filled.Sync, contentDescription = "Synchroniser maintenant")
-                                    }
-                                }
-                                IconButton(onClick = { navigate(Destinations.SYNC) }) {
-                                    Icon(Icons.Filled.History, contentDescription = "Historique de synchronisation")
-                                }
+                            IconButton(onClick = { navigate(Destinations.SYNC) }) {
+                                Icon(Icons.Filled.Sync, contentDescription = "Synchro")
                             }
                         } else {
                             IconButton(onClick = { navController.popBackStack() }) {
@@ -275,6 +258,7 @@ private fun AppDrawer(
             modifier = Modifier.padding(16.dp),
         )
         DrawerEntry("Activités", currentRoute == Destinations.HOME, onClose)
+        DrawerEntry("Synchro", currentRoute == Destinations.SYNC) { onNavigate(Destinations.SYNC) }
         DrawerEntry(
             "Sources",
             currentRoute == Destinations.SOURCES,

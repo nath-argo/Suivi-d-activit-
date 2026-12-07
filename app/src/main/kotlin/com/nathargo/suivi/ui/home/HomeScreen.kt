@@ -18,7 +18,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +44,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Page d'accueil « Activités » : tuiles pas / calories / distance / sport de la semaine. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     onOpenDetail: (String) -> Unit,
@@ -50,6 +53,7 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     var permissionsRequested by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -68,6 +72,13 @@ fun HomeScreen(
         viewModel.onHealthConnectPermissionsResult(granted)
     }
 
+    // Synchro par tirage vers le bas (gestuelle standard Android) ; la synchro
+    // automatique au démarrage et l'écran Synchro restent inchangés.
+    PullToRefreshBox(
+        isRefreshing = syncState.running,
+        onRefresh = viewModel::syncNow,
+        modifier = Modifier.fillMaxSize(),
+    ) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -201,6 +212,7 @@ fun HomeScreen(
             )
         }
     }
+}
 }
 
 /**
