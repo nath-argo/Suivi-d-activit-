@@ -9,3 +9,6 @@
 .cxx
 app/build/
 domain/build/
+
+# Kotlin/Native & KSP local artifacts
+.kotlin/
