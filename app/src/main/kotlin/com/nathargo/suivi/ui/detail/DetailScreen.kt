@@ -220,26 +220,65 @@ fun DetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Text(
-                        if (state.period == Period.DAY) {
-                            "Total : %s %s · Moyenne : %s %s/30 min".format(
-                                Locale.FRANCE,
-                                formatValue(state.total, state.metric),
-                                state.metric.unitLabel,
-                                formatValue(state.total / 48.0, state.metric),
-                                state.metric.unitLabel,
+                    // Total mis en valeur : pastille ronde colorée (valeur
+                    // grande et en gras) + rappel texte et moyenne à côté.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(84.dp)
+                                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    formatValue(state.total, state.metric),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                                Text(
+                                    state.metric.unitLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                "Total : %s %s".format(
+                                    Locale.FRANCE,
+                                    formatValue(state.total, state.metric),
+                                    state.metric.unitLabel,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
                             )
-                        } else {
-                            "Total : %s %s · Moyenne : %s %s/jour".format(
-                                Locale.FRANCE,
-                                formatValue(state.total, state.metric),
-                                state.metric.unitLabel,
-                                formatValue(state.averagePerDay, state.metric),
-                                state.metric.unitLabel,
+                            Text(
+                                if (state.period == Period.DAY) {
+                                    "Moyenne : %s %s/30 min".format(
+                                        Locale.FRANCE,
+                                        formatValue(state.total / 48.0, state.metric),
+                                        state.metric.unitLabel,
+                                    )
+                                } else {
+                                    "Moyenne : %s %s/jour".format(
+                                        Locale.FRANCE,
+                                        formatValue(state.averagePerDay, state.metric),
+                                        state.metric.unitLabel,
+                                    )
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                        }
+                    }
                     Text(
                         "Provenances : " + state.provenances.ifEmpty { setOf("aucune donnée") }.joinToString(", "),
                         style = MaterialTheme.typography.bodySmall,
@@ -294,6 +333,7 @@ fun DetailScreen(
                                 Text(
                                     row.valueText,
                                     style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
                                     color = if (row.hasData) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
