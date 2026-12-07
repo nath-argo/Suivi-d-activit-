@@ -80,9 +80,12 @@ data class TodayActivityRow(
     /** « 07:32 → 08:15 » pour une session, « Journée » pour la marche quotidienne. */
     val sessionId: String?,
     val timeText: String,
+    /** Durée (« 1 h 05 », « 42 min »), vide pour la marche quotidienne. */
+    val durationText: String,
     val distanceKm: Double,
     val kcal: Double,
     val steps: Int?,
+    val avgSpeedKmh: Double,
     val isSport: Boolean,
     /** Vrai si la ligne est une estimation téléphone (marche quotidienne). */
     val estimated: Boolean,
@@ -227,9 +230,10 @@ class HomeViewModel @Inject constructor(
         val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
         val zone = ZoneId.systemDefault()
 
+        // Du plus récent au plus ancien sur la journée.
         val sessionRows = weekSessions
             .filter { it.day == today }
-            .sortedBy { it.startMillis }
+            .sortedByDescending { it.startMillis }
             .map { session ->
                 val type = activitySessionRepository.typeOf(session)
                 val start = Instant.ofEpochMilli(session.startMillis).atZone(zone)
@@ -242,9 +246,11 @@ class HomeViewModel @Inject constructor(
                         timeFormatter.format(start),
                         timeFormatter.format(end),
                     ),
+                    durationText = durationText(session.endMillis - session.startMillis),
                     distanceKm = session.distanceKm,
                     kcal = session.activeKcal.takeIf { it > 0.0 } ?: session.totalKcal,
                     steps = session.steps.takeIf { it > 0 },
+                    avgSpeedKmh = session.avgSpeedKmh,
                     isSport = type.isSport,
                     estimated = false,
                     typeName = type.name,
@@ -270,13 +276,25 @@ class HomeViewModel @Inject constructor(
                 typeName = "WALKING",
                 sessionId = null,
                 timeText = "Journée",
+                durationText = "",
                 distanceKm = walkingDistanceKm,
                 kcal = walkingKcal,
                 steps = result.walkingSteps,
+                avgSpeedKmh = 0.0,
                 isSport = false,
                 estimated = true,
             ),
         ) + sessionRows
+    }
+
+    /** Durée lisible : « 1 h 05 » au-delà d'une heure, sinon « 42 min ». */
+    private fun durationText(durationMillis: Long): String {
+        val minutes = (durationMillis / 60_000L).coerceAtLeast(0L)
+        return if (minutes >= 60L) {
+            "%d h %02d".format(Locale.FRANCE, minutes / 60L, minutes % 60L)
+        } else {
+            "$minutes min"
+        }
     }
 
     init {

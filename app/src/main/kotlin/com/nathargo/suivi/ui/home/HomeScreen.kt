@@ -330,9 +330,11 @@ private fun TodayActivitiesCard(
                         )
                     }
                     val parts = buildList {
-                        if (activity.distanceKm > 0.0) add("%.2f km".format(Locale.FRANCE, activity.distanceKm))
+                        if (activity.durationText.isNotBlank()) add(activity.durationText)
                         add("%.0f kcal".format(Locale.FRANCE, activity.kcal))
+                        if (activity.distanceKm > 0.0) add("%.2f km".format(Locale.FRANCE, activity.distanceKm))
                         activity.steps?.let { add("%,d pas".format(Locale.FRANCE, it)) }
+                        if (activity.avgSpeedKmh > 0.0) add("%.1f km/h".format(Locale.FRANCE, activity.avgSpeedKmh))
                     }
                     Text(
                         parts.joinToString(" · ") + if (activity.estimated) " (estimation téléphone)" else "",

@@ -51,11 +51,12 @@ data class DayRow(
     val drillDate: LocalDate,
 )
 
-/** Session / segment affiché sous la vue Jour (calories ou distance). */
+/** Session / segment affiché sous la vue Jour (calories, distance, pas). */
 data class SessionRow(
     val sessionId: String?,
     val label: String,
     val type: ActivityType,
+    val startMillis: Long,
     val timeRangeText: String,
     val valueText: String,
     val steps: Int,
@@ -77,6 +78,8 @@ data class DayLap(
     /** Vrai si la distance vient des enregistrements mesurés (non estimée). */
     val distanceMeasured: Boolean,
     val netKcal: Double,
+    /** Séance recouvrant le lap (lien vers la fiche d'activité), sinon null. */
+    val linkedSessionId: String?,
 )
 
 /** Contenu spécifique à la vue Jour : barres horaires + laps + sessions. */
@@ -455,11 +458,12 @@ class DetailViewModel @Inject constructor(
             else -> null
         }
 
-        val laps = buildDayLaps(timeline, dayResult, profile)
+        val laps = buildDayLaps(timeline, dayResult, profile, sessions)
 
         val sessionRows = sessions
             .filter { entity ->
                 when (metric) {
+                    StatMetric.STEPS -> entity.steps > 0
                     StatMetric.DISTANCE_KM -> entity.distanceKm > 0.0
                     StatMetric.CALORIES_TOTAL,
                     StatMetric.CALORIES_ACTIVE_NET,
@@ -471,6 +475,7 @@ class DetailViewModel @Inject constructor(
             .map { entity ->
                 val type = runCatching { ActivityType.valueOf(entity.typeName) }.getOrDefault(ActivityType.OTHER)
                 val value = when (metric) {
+                    StatMetric.STEPS -> entity.steps.toDouble()
                     StatMetric.DISTANCE_KM -> entity.distanceKm
                     StatMetric.CALORIES_ACTIVE_NET, StatMetric.CALORIES_ACTIVE_GROSS -> entity.activeKcal
                     else -> if (entity.totalKcal > 0.0) entity.totalKcal else entity.activeKcal
@@ -479,6 +484,7 @@ class DetailViewModel @Inject constructor(
                     sessionId = entity.id,
                     label = entity.title.takeIf { it.isNotBlank() } ?: type.label,
                     type = type,
+                    startMillis = entity.startMillis,
                     timeRangeText = timeText(entity.startMillis, entity.endMillis),
                     valueText = formatValue(value, metric) + " " + metric.unitLabel,
                     steps = entity.steps,
@@ -486,7 +492,7 @@ class DetailViewModel @Inject constructor(
                     origin = entity.dataOrigin,
                 )
             }
-            .sortedBy { it.timeRangeText }
+            .sortedBy { it.startMillis }
 
         val phoneWalkText = dayResult
             ?.takeIf { it.walkingSteps > 0 || (it.netKcal > 0.0 && it.sportKcal < it.netKcal) }
@@ -524,12 +530,15 @@ class DetailViewModel @Inject constructor(
      * mesurée (enregistrements de distance chevauchants) sinon estimée par la
      * foulée ; kcal nettes recalculées depuis la vitesse réelle du lap
      * (MET×poids×h − BMR×h, CDC D7). Sans profil, pas d'estimation possible :
-     * distance mesurée seule et kcal à 0.
+     * distance mesurée seule et kcal à 0. Chaque lap est rattaché à la séance
+     * qui le recouvre le plus (lien vers la fiche d'activité), sinon il reste
+     * un lap libre (marche du quotidien).
      */
     private fun buildDayLaps(
         timeline: HealthConnectRepository.DayTimeline?,
         dayResult: DailyResult?,
         profile: Profile?,
+        sessions: List<ActivitySessionEntity>,
     ): List<DayLap> {
         val stepTimed = timeline?.stepSpans.orEmpty().map {
             TimedValue(it.startMillis, it.endMillis, it.value, it.dataOrigin)
@@ -567,9 +576,24 @@ class DetailViewModel @Inject constructor(
                 distanceKm = distanceKm,
                 distanceMeasured = measured,
                 netKcal = netKcal,
+                linkedSessionId = coveringSessionId(lap.startMillis, lap.endMillis, sessions),
             )
         }
     }
+
+    /** Séance recouvrant le plus le créneau [start ; end], null si aucune. */
+    private fun coveringSessionId(
+        startMillis: Long,
+        endMillis: Long,
+        sessions: List<ActivitySessionEntity>,
+    ): String? = sessions
+        .map { session ->
+            val overlap = minOf(endMillis, session.endMillis) - maxOf(startMillis, session.startMillis)
+            session to overlap
+        }
+        .filter { (_, overlap) -> overlap > 0 }
+        .maxByOrNull { (_, overlap) -> overlap }
+        ?.first?.id
 
     private companion object {
         const val TAG = "DetailVM"

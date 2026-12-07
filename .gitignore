@@ -12,3 +12,7 @@ domain/build/
 
 # Kotlin/Native & KSP local artifacts
 .kotlin/
+
+# Artefacts APK locaux (publication sur apk/v0-poc uniquement)
+SHA256SUMS
+*.apk
