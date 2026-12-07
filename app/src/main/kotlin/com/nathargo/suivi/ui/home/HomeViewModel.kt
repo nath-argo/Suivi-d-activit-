@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -87,6 +88,7 @@ data class TodayActivityRow(
     /** Durée (« 1 h 05 », « 42 min »), vide pour la marche quotidienne. */
     val durationText: String,
     val distanceKm: Double,
+    /** Calories nettes d'activité (s'additionnent au BMR horaire). */
     val kcal: Double,
     val steps: Int?,
     val avgSpeedKmh: Double,
@@ -95,6 +97,14 @@ data class TodayActivityRow(
     val estimated: Boolean,
     /** Début de la période (tri de la liste du plus récent au plus ancien). */
     val startMillis: Long = 0L,
+    /** Calories brutes de la source (BMR inclus) ; 0 si inconnu. */
+    val kcalGross: Double = 0.0,
+    /** Uid de la ligne pour la correction manuelle (null = non modifiable). */
+    val overrideUid: String? = null,
+    /** Fin de la période (pré-remplissage du dialogue de correction). */
+    val endMillis: Long = 0L,
+    /** Vrai si une correction manuelle est appliquée sur cette ligne. */
+    val edited: Boolean = false,
 )
 
 /**
@@ -122,6 +132,7 @@ class HomeViewModel @Inject constructor(
     private val activitySessionRepository: ActivitySessionRepository,
     private val healthConnectRepository: HealthConnectRepository,
     private val objectivesRepository: ObjectivesRepository,
+    private val manualOverrideRepository: com.nathargo.suivi.data.edits.ManualOverrideRepository,
     private val syncManager: SyncManager,
 ) : ViewModel() {
 
@@ -169,6 +180,11 @@ class HomeViewModel @Inject constructor(
         dailyResultsRepository.observeDay(day)
     }
 
+    /** Corrections manuelles du jour (horaire/distance), par uid de ligne. */
+    private val todayOverrides = dayAnchor.flatMapLatest { day ->
+        manualOverrideRepository.observeDay(day)
+    }
+
     /**
      * Timeline du jour (laps de pas + distance mesurée) : relue à chaque
      * changement de jour et à chaque mise à jour des séances (donc après
@@ -200,8 +216,10 @@ class HomeViewModel @Inject constructor(
         profileRepository.profile,
         dailyStepsRepository.observe(),
         healthConnect,
-        combine(weekSessions, todayTimeline) { sessions, timeline -> sessions to timeline },
-    ) { todayResult, profile, stepsState, hc, (sessions, timeline) ->
+        combine(weekSessions, todayTimeline, todayOverrides) { sessions, timeline, overrides ->
+            Triple(sessions, timeline, overrides)
+        },
+    ) { todayResult, profile, stepsState, hc, (sessions, timeline, overrides) ->
         val sessionDays = sessions.map { session ->
             SportDays.SessionDay(
                 date = Instant.ofEpochMilli(session.startMillis)
@@ -211,7 +229,7 @@ class HomeViewModel @Inject constructor(
         }
         val dayFormatter = DateTimeFormatter.ofPattern("EEE d", Locale.FRANCE)
         HomeUiState(
-            todayActivities = buildTodayActivities(todayResult, profile, sessions, timeline),
+            todayActivities = buildTodayActivities(todayResult, profile, sessions, timeline, overrides),
             profile = profile,
             todayResult = todayResult,
             sensorState = stepsState.sensorState,
@@ -262,19 +280,39 @@ class HomeViewModel @Inject constructor(
         profile: Profile?,
         weekSessions: List<ActivitySessionEntity>,
         timeline: HealthConnectRepository.DayTimeline?,
+        overrides: Map<String, com.nathargo.suivi.data.db.ActivityOverrideEntity>,
     ): List<TodayActivityRow> = runCatching {
-        buildTodayActivitiesInternal(todayResult, profile, weekSessions, timeline)
+        buildTodayActivitiesInternal(todayResult, profile, weekSessions, timeline, overrides)
     }.getOrElse { failure ->
         // Repli : un cas limite de parsing des laps ne doit jamais priver
         // l'utilisateur des tuiles ni de la liste (séances seules).
         SuiviLog.e("HomeVM", "liste activités du jour en repli", failure)
-        buildSessionRows(weekSessions.filter { it.day == LocalDate.now().toString() })
+        buildSessionRows(
+            weekSessions.filter { it.day == LocalDate.now().toString() },
+            profile,
+            overrides,
+            bmrPerHour(todayResult),
+        )
     }
 
-    /** Séances importées du jour (lignes de repli comme de liste normale). */
-    private fun buildSessionRows(todaySessions: List<ActivitySessionEntity>): List<TodayActivityRow> {
+    /** BMR horaire du jour (calories nettes = brut − BMR de la période). */
+    private fun bmrPerHour(todayResult: DailyResult?): Double =
+        (todayResult?.bmrKcal ?: 0.0) / 24.0
+
+    /**
+     * Séances importées du jour (lignes de repli comme de liste normale).
+     * Correction manuelle appliquée : horaire et distance remplacés, calories
+     * recalculées (règle R5.2 : net + brut, D5 pour le sport).
+     */
+    private fun buildSessionRows(
+        todaySessions: List<ActivitySessionEntity>,
+        profile: Profile?,
+        overrides: Map<String, com.nathargo.suivi.data.db.ActivityOverrideEntity>,
+        bmrHour: Double = 0.0,
+    ): List<TodayActivityRow> {
         val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
         val zone = ZoneId.systemDefault()
+        val weightKg = profile?.weightKg?.takeIf { it > 0.0 }
 
         // Séances importées du jour, du plus récent au plus ancien. Le pas
         // n'est affiché que pour la famille marche (marche, randonnée) : pour
@@ -283,8 +321,28 @@ class HomeViewModel @Inject constructor(
             .sortedByDescending { it.startMillis }
             .map { session ->
                 val type = activitySessionRepository.typeOf(session)
-                val start = Instant.ofEpochMilli(session.startMillis).atZone(zone)
-                val end = Instant.ofEpochMilli(session.endMillis).atZone(zone)
+                val override = overrides["SESSION|${session.id}"]
+                val startMillis = override?.startMillis ?: session.startMillis
+                val endMillis = override?.endMillis ?: session.endMillis
+                val distanceKm = override?.distanceKm ?: session.distanceKm
+                val sessionInfo = com.nathargo.suivi.domain.results.Consolidation.SessionInfo(
+                    startMillis = startMillis,
+                    endMillis = endMillis,
+                    type = type,
+                    steps = session.steps,
+                    distanceKm = distanceKm,
+                    activeKcal = session.activeKcal,
+                    totalKcal = session.totalKcal,
+                    origin = session.dataOrigin,
+                    avgSpeedKmh = session.avgSpeedKmh.takeIf { override == null } ?: 0.0,
+                )
+                val (net, brut) = com.nathargo.suivi.domain.results.Consolidation.sessionDisplayKcal(
+                    sessionInfo,
+                    weightKg,
+                    bmrHour,
+                )
+                val start = Instant.ofEpochMilli(startMillis).atZone(zone)
+                val end = Instant.ofEpochMilli(endMillis).atZone(zone)
                 TodayActivityRow(
                     label = session.title.takeIf { it.isNotBlank() } ?: type.label,
                     sessionId = session.id,
@@ -293,15 +351,23 @@ class HomeViewModel @Inject constructor(
                         timeFormatter.format(start),
                         timeFormatter.format(end),
                     ),
-                    durationText = durationText(session.endMillis - session.startMillis),
-                    distanceKm = session.distanceKm,
-                    kcal = session.activeKcal.takeIf { it > 0.0 } ?: session.totalKcal,
+                    durationText = durationText(endMillis - startMillis),
+                    distanceKm = distanceKm,
+                    kcal = net,
                     steps = session.steps.takeIf { it > 0 && type.isWalkingFamily() },
-                    avgSpeedKmh = session.avgSpeedKmh,
+                    avgSpeedKmh = if (distanceKm > 0.0 && endMillis > startMillis) {
+                        distanceKm / ((endMillis - startMillis) / 3_600_000.0)
+                    } else {
+                        session.avgSpeedKmh
+                    },
                     isSport = type.isSport,
                     estimated = false,
                     typeName = type.name,
-                    startMillis = session.startMillis,
+                    startMillis = startMillis,
+                    kcalGross = brut,
+                    overrideUid = "SESSION|${session.id}",
+                    endMillis = endMillis,
+                    edited = override != null,
                 )
             }
     }
@@ -311,12 +377,14 @@ class HomeViewModel @Inject constructor(
         profile: Profile?,
         weekSessions: List<ActivitySessionEntity>,
         timeline: HealthConnectRepository.DayTimeline?,
+        overrides: Map<String, com.nathargo.suivi.data.db.ActivityOverrideEntity>,
     ): List<TodayActivityRow> {
         val today = LocalDate.now().toString()
         val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
         val zone = ZoneId.systemDefault()
         val todaySessions = weekSessions.filter { it.day == today }
-        val sessionRows = buildSessionRows(todaySessions)
+        val bmrHour = bmrPerHour(todayResult)
+        val sessionRows = buildSessionRows(todaySessions, profile, overrides, bmrHour)
 
         // Laps de marche quotidienne hors séances : aucun chevauchement avec
         // une ligne de séance (la séance couvrante représente la période).
@@ -328,7 +396,6 @@ class HomeViewModel @Inject constructor(
         }
         val heightCm = profile?.heightCm?.takeIf { it > 0.0 }
         val weightKg = profile?.weightKg?.takeIf { it > 0.0 }
-        val bmrPerHour = (todayResult?.bmrKcal ?: 0.0) / 24.0
         val lapRows = StepLaps.usefulLaps(stepTimed, distanceTimed)
             .mapNotNull { lap ->
                 if (todaySessions.any { session ->
@@ -337,42 +404,52 @@ class HomeViewModel @Inject constructor(
                 ) {
                     return@mapNotNull null
                 }
-                val measured = lap.distanceKm > 0.0
+                // Correction manuelle : horaire et distance remplacés, kcal
+                // recalculées par la formule (brut et net).
+                val override = overrides["LAP|${lap.startMillis}|${lap.endMillis}"]
+                val startMillis = override?.startMillis ?: lap.startMillis
+                val endMillis = override?.endMillis ?: lap.endMillis
+                val measured = override != null || lap.distanceKm > 0.0
                 val distanceKm = when {
+                    override != null -> override.distanceKm
                     measured -> lap.distanceKm
                     heightCm != null -> StepMetrics.distanceKm(lap.steps, heightCm)
                     else -> 0.0
                 }
-                val durationMinutes = (lap.endMillis - lap.startMillis).coerceAtLeast(0L) / 60_000.0
-                val netKcal = if (weightKg != null && durationMinutes > 0.0) {
-                    WalkingCalories.netLap(
+                val durationMinutes = (endMillis - startMillis).coerceAtLeast(0L) / 60_000.0
+                val totals = if (weightKg != null && durationMinutes > 0.0) {
+                    WalkingCalories.lapTotals(
                         steps = lap.steps,
                         distanceKm = distanceKm,
                         durationMinutes = durationMinutes,
                         weightKg = weightKg,
-                        bmrPerHour = bmrPerHour,
+                        bmrPerHour = bmrHour,
                     )
                 } else {
-                    0.0
+                    WalkingCalories.Totals(0.0, 0.0)
                 }
-                if (lap.steps <= 0 && distanceKm <= 0.0 && netKcal <= 0.0) return@mapNotNull null
+                if (lap.steps <= 0 && distanceKm <= 0.0 && totals.netKcal <= 0.0) return@mapNotNull null
                 TodayActivityRow(
                     label = "Marche",
                     typeName = "WALKING",
                     sessionId = null,
                     timeText = "%s → %s".format(
                         Locale.FRANCE,
-                        timeFormatter.format(Instant.ofEpochMilli(lap.startMillis).atZone(zone)),
-                        timeFormatter.format(Instant.ofEpochMilli(lap.endMillis).atZone(zone)),
+                        timeFormatter.format(Instant.ofEpochMilli(startMillis).atZone(zone)),
+                        timeFormatter.format(Instant.ofEpochMilli(endMillis).atZone(zone)),
                     ),
-                    durationText = durationText(lap.endMillis - lap.startMillis),
+                    durationText = durationText(endMillis - startMillis),
                     distanceKm = distanceKm,
-                    kcal = netKcal,
+                    kcal = totals.netKcal,
                     steps = lap.steps.takeIf { it > 0 },
                     avgSpeedKmh = 0.0,
                     isSport = false,
                     estimated = true,
-                    startMillis = lap.startMillis,
+                    startMillis = startMillis,
+                    kcalGross = totals.grossKcal,
+                    overrideUid = "LAP|${lap.startMillis}|${lap.endMillis}",
+                    endMillis = endMillis,
+                    edited = override != null,
                 )
             }
 
@@ -434,6 +511,31 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { syncManager.syncNow() }
                 .onFailure { SuiviLog.e(TAG, "synchro manuelle impossible", it) }
+        }
+    }
+
+    /** Enregistre une correction manuelle : la ligne est recalculée par la formule. */
+    fun saveActivityOverride(uid: String, startMillis: Long, endMillis: Long, distanceKm: Double?) {
+        viewModelScope.launch {
+            runCatching {
+                val day = Instant.ofEpochMilli(startMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+                val existing = manualOverrideRepository.observeDay(day).firstOrNull()?.get(uid)
+                manualOverrideRepository.save(
+                    uid = uid,
+                    day = day,
+                    startMillis = startMillis,
+                    endMillis = endMillis,
+                    distanceKm = distanceKm ?: existing?.distanceKm ?: 0.0,
+                )
+            }.onFailure { SuiviLog.e(TAG, "correction d'activité impossible", it) }
+        }
+    }
+
+    /** Supprime la correction : la ligne revient aux données importées. */
+    fun clearActivityOverride(uid: String) {
+        viewModelScope.launch {
+            runCatching { manualOverrideRepository.delete(uid) }
+                .onFailure { SuiviLog.e(TAG, "suppression de correction impossible", it) }
         }
     }
 

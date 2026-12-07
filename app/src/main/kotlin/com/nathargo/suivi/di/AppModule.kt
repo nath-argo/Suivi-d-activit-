@@ -55,6 +55,21 @@ private val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+/** V4 → V5 : table activity_overrides (corrections manuelles des lignes d'activité). */
+private val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS activity_overrides (" +
+                "uid TEXT NOT NULL PRIMARY KEY, " +
+                "day TEXT NOT NULL, " +
+                "startMillis INTEGER NOT NULL, " +
+                "endMillis INTEGER NOT NULL, " +
+                "distanceKm REAL NOT NULL, " +
+                "updatedAtMillis INTEGER NOT NULL)",
+        )
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
@@ -69,7 +84,7 @@ object AppModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): SuiviDatabase =
         Room.databaseBuilder(context, SuiviDatabase::class.java, "suivi.db")
-            .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .build()
 
     @Provides
@@ -83,6 +98,9 @@ object AppModule {
 
     @Provides
     fun provideSyncRecordDao(database: SuiviDatabase): SyncRecordDao = database.syncRecordDao()
+
+    @Provides
+    fun provideActivityOverrideDao(database: SuiviDatabase) = database.activityOverrideDao()
 
     @Provides
     fun provideObjectiveDao(database: SuiviDatabase): ObjectiveDao = database.objectiveDao()

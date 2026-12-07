@@ -76,6 +76,34 @@ object Consolidation {
         )
     }
 
+    /**
+     * Brut et net d'affichage d'une session (règle R5.2, « brut et net ») :
+     * - brut = TotalCaloriesBurned de la source (BMR inclus) ;
+     * - net = ActiveCaloriesBurned si la source le publie ; sinon déduit du
+     *   brut : net = brut − BMR horaire × durée, jamais négatif. Le cas
+     *   « totales 196, active 0 » de Google Fit (la source n'écrit pas le
+     *   séparé) tombe ici : le 196 contient le BMR de la période, il n'est pas
+     *   une énergie d'activité.
+     * Sessions sportives : la règle D5 (±20 %) s'applique au net comme avant.
+     */
+    fun sessionDisplayKcal(
+        session: SessionInfo,
+        weightKg: Double?,
+        bmrPerHour: Double,
+    ): Pair<Double, Double> {
+        val hours = session.durationMinutes / 60.0
+        return if (session.type.isSport) {
+            val net = effectiveSessionKcal(session, weightKg, bmrPerHour)
+            val brut = session.totalKcal.takeIf { it > 0.0 } ?: (net + bmrPerHour * hours)
+            net to brut
+        } else {
+            val brut = session.totalKcal.takeIf { it > 0.0 } ?: session.activeKcal
+            val net = session.activeKcal.takeIf { it > 0.0 }
+                ?: (brut - bmrPerHour * hours).coerceAtLeast(0.0)
+            net to brut
+        }
+    }
+
     fun consolidate(
         day: ImportedDay?,
         sessions: List<SessionInfo>,

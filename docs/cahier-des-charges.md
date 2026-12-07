@@ -311,6 +311,33 @@ Le détail opératoire et le statut sont dans docs/plan-livrables.md.
 - En dessous : **liste simple des activités sportives** (hors marche
   quotidienne), du plus récent au plus ancien.
 
+### V1.20 — édition manuelle des lignes d'activité et révision de la formule de marche
+
+Implémenté (en attente de validation utilisateur pour la formule) :
+
+- **Édition des lignes d'activité** : chaque ligne (accueil, onglets Pas /
+  Distance / Énergie) expose « Corriger » — heure de début, heure de fin,
+  distance (« 24,5 » uniquement, vide = inchangée). La correction est
+  persistée (table `activity_overrides`, Room v5), réversible (« Supprimer
+  la correction » restaure les données importées) et l'app recalcule les
+  kcal avec la formule. Corrections incluses dans le regroupement existant
+  (StepLaps fusionne les laps consécutifs ≤ 10 min).
+- **Brut et net affichés** : quand le brut diffère du net de plus de 0,5
+  kcal, la ligne affiche « brut X » à côté du net. Cas des séances Google
+  Fit « totales 196, active 0 » : la source n'écrit pas
+  ActiveCaloriesBurned (le total contient le BMR) → net déduit =
+  brut − BMR × durée (R5.2, `Consolidation.sessionDisplayKcal`).
+- **Formule de marche révisée (R5.1, proposition à valider)** :
+  - brut = MET(vitesse réelle du lap) × poids × durée(h) — inchangé ;
+  - net = min(brut − BMR×durée ; **1,0 kcal/km/kg × distance × poids**)
+    quand la distance est connue, jamais négatif
+    (`WalkingCalories.SLOW_WALK_CAP_KCAL_PER_KM_PER_KG`).
+  - Justification (anomalie constatée : 480 m en 30 min → 76 kcal) : le
+    MET×durée surestime les laps mêlant arrêt et marche ; le plafond
+    1,0 kcal/km/kg reste généreux (la marche très lente coûte réellement
+    plus que le repère 0,5) et n'est jamais actif aux vitesses usuelles
+    (4,5 km/h → 0,52 ; 6 km/h → 0,64 ; 2 km/h → 0,92 kcal/km/kg).
+
 ### Rappel des reports antérieurs (déjà consignés)
 
 - Test de fusion des pas (D8) : en attente du retour appareil →

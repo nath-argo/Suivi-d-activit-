@@ -192,6 +192,35 @@ interface ObjectiveDao {
     suspend fun upsert(item: ObjectiveEntity)
 }
 
+/**
+ * Correction manuelle d'une ligne d'activité (laps de marche quotidienne ou
+ * session importée) : l'utilisateur corrige horaire début/fin et distance,
+ * l'app recalcule les calories avec la formule (fonctions pures du domaine).
+ * Clé d'idempotence : uid stable de la ligne (SESSION|<id> ou LAP|<début>|<fin>).
+ */
+@Entity(tableName = "activity_overrides")
+data class ActivityOverrideEntity(
+    @PrimaryKey val uid: String,
+    val day: String,
+    val startMillis: Long,
+    val endMillis: Long,
+    val distanceKm: Double,
+    val updatedAtMillis: Long,
+)
+
+@Dao
+interface ActivityOverrideDao {
+
+    @Upsert
+    suspend fun upsert(item: ActivityOverrideEntity)
+
+    @Query("SELECT * FROM activity_overrides WHERE day = :day")
+    fun observeByDay(day: String): Flow<List<ActivityOverrideEntity>>
+
+    @Query("DELETE FROM activity_overrides WHERE uid = :uid")
+    suspend fun deleteByUid(uid: String)
+}
+
 @Database(
     entities = [
         DailyStatsEntity::class,
@@ -199,8 +228,9 @@ interface ObjectiveDao {
         SyncRecordEntity::class,
         BodyMeasurementEntity::class,
         ObjectiveEntity::class,
+        ActivityOverrideEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class SuiviDatabase : RoomDatabase() {
@@ -209,4 +239,5 @@ abstract class SuiviDatabase : RoomDatabase() {
     abstract fun syncRecordDao(): SyncRecordDao
     abstract fun bodyMeasurementDao(): BodyMeasurementDao
     abstract fun objectiveDao(): ObjectiveDao
+    abstract fun activityOverrideDao(): ActivityOverrideDao
 }

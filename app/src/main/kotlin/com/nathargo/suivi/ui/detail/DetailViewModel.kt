@@ -35,12 +35,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /** Ligne de total sous un graphique semaine / mois / année. */
 data class DayRow(
@@ -62,6 +64,15 @@ data class SessionRow(
     val steps: Int,
     val avgSpeedKmh: Double,
     val origin: String,
+    /** Fin de la période (pré-remplissage du dialogue de correction). */
+    val endMillis: Long = 0L,
+    val distanceKm: Double = 0.0,
+    /** Calories nettes et brutes recalculées (règle R5.2). */
+    val kcalNet: Double = 0.0,
+    val kcalGross: Double = 0.0,
+    /** Correction manuelle : uid + flag (affichage du bouton « Supprimer la correction »). */
+    val overrideUid: String? = null,
+    val edited: Boolean = false,
 )
 
 /**
@@ -78,9 +89,14 @@ data class DayLap(
     /** Vrai si la distance vient des enregistrements mesurés (non estimée). */
     val distanceMeasured: Boolean,
     val netKcal: Double,
+    /** Calories brutes du lap (MET × poids × durée), affichées à côté du net. */
+    val grossKcal: Double = 0.0,
     /** Séance recouvrant le lap (lien vers la fiche d'activité), sinon null.
     *  Un lap couvert n'est pas répété : la séance représente sa période. */
     val linkedSessionId: String?,
+    /** Correction manuelle : uid + flag. */
+    val overrideUid: String? = null,
+    val edited: Boolean = false,
 )
 
 /** Contenu spécifique à la vue Jour : barres horaires + laps + sessions. */
@@ -142,6 +158,7 @@ class DetailViewModel @Inject constructor(
     profileRepository: ProfileRepository,
     private val activitySessionRepository: ActivitySessionRepository,
     private val healthConnectRepository: HealthConnectRepository,
+    private val manualOverrideRepository: com.nathargo.suivi.data.edits.ManualOverrideRepository,
 ) : ViewModel() {
 
     val metric: StatMetric =
@@ -190,6 +207,32 @@ class DetailViewModel @Inject constructor(
         return true
     }
 
+    /** Enregistre une correction manuelle : la ligne est recalculée par la formule. */
+    fun saveActivityOverride(uid: String, startMillis: Long, endMillis: Long, distanceKm: Double?) {
+        viewModelScope.launch {
+            runCatching {
+                val day = java.time.Instant.ofEpochMilli(startMillis)
+                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                val existing = manualOverrideRepository.observeDay(day).firstOrNull()?.get(uid)
+                manualOverrideRepository.save(
+                    uid = uid,
+                    day = day,
+                    startMillis = startMillis,
+                    endMillis = endMillis,
+                    distanceKm = distanceKm ?: existing?.distanceKm ?: 0.0,
+                )
+            }.onFailure { SuiviLog.e(TAG, "correction d'activité impossible", it) }
+        }
+    }
+
+    /** Supprime la correction : la ligne revient aux données importées. */
+    fun clearActivityOverride(uid: String) {
+        viewModelScope.launch {
+            runCatching { manualOverrideRepository.delete(uid) }
+                .onFailure { SuiviLog.e(TAG, "suppression de correction impossible", it) }
+        }
+    }
+
     private val uiStateFlow = navState.flatMapLatest { nav ->
         val range = nav.period.range(nav.anchor)
         val resultsFlow = dailyResultsRepository.observeRange(range.start, range.endInclusive)
@@ -200,13 +243,26 @@ class DetailViewModel @Inject constructor(
             } else {
                 flowOf(null)
             }
-        combine(resultsFlow, sessionsFlow, timelineFlow, profileRepository.profile) { results, sessions, timeline, profile ->
-            buildState(nav, results, sessions, timeline, profile).copy(loading = false)
+        // Corrections manuelles du jour affiché (vue Jour uniquement).
+        val overridesFlow: kotlinx.coroutines.flow.Flow<Map<String, com.nathargo.suivi.data.db.ActivityOverrideEntity>> =
+            if (nav.period == Period.DAY) {
+                manualOverrideRepository.observeDay(nav.anchor)
+            } else {
+                flowOf(emptyMap())
+            }
+        combine(
+            resultsFlow,
+            sessionsFlow,
+            timelineFlow,
+            profileRepository.profile,
+            overridesFlow,
+        ) { results, sessions, timeline, profile, overrides ->
+            buildState(nav, results, sessions, timeline, profile, overrides).copy(loading = false)
         }
             // À chaque changement de période/métrique/date : squelette immédiat
             // (barres ondulantes) en attendant les données de la nouvelle plage.
             .onStart {
-                emit(buildState(nav, emptyList(), emptyList(), null, null).copy(loading = true))
+                emit(buildState(nav, emptyList(), emptyList(), null, null, emptyMap()).copy(loading = true))
             }
     }
 
@@ -227,6 +283,7 @@ class DetailViewModel @Inject constructor(
         sessions: List<ActivitySessionEntity>,
         timeline: HealthConnectRepository.DayTimeline?,
         profile: Profile?,
+        overrides: Map<String, com.nathargo.suivi.data.db.ActivityOverrideEntity>,
     ): DetailUiState {
         val allBuckets = if (nav.period == Period.YEAR) {
             monthlyBuckets(results, nav.anchor)
@@ -287,7 +344,14 @@ class DetailViewModel @Inject constructor(
         val calendarValues = if (nav.period == Period.MONTH) buckets.associate { it.anchorDate to it.value } else emptyMap()
 
         val dayDetail = if (nav.period == Period.DAY) {
-            buildDayDetail(nav.anchor, results.firstOrNull(), sessions, timeline, profile)
+            buildDayDetail(
+                nav.anchor,
+                results.firstOrNull(),
+                sessions,
+                timeline,
+                profile,
+                overrides,
+            )
         } else {
             null
         }
@@ -369,6 +433,7 @@ class DetailViewModel @Inject constructor(
         sessions: List<ActivitySessionEntity>,
         timeline: HealthConnectRepository.DayTimeline?,
         profile: Profile?,
+        overrides: Map<String, com.nathargo.suivi.data.db.ActivityOverrideEntity>,
     ): DayDetail {
         val zone = ZoneId.systemDefault()
         val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.FRANCE)
@@ -462,7 +527,7 @@ class DetailViewModel @Inject constructor(
             else -> null
         }
 
-        val laps = buildDayLaps(timeline, dayResult, profile, sessions)
+        val laps = buildDayLaps(timeline, dayResult, profile, sessions, overrides)
 
         val sessionRows = sessions
             .filter { entity ->
@@ -484,22 +549,53 @@ class DetailViewModel @Inject constructor(
             }
             .map { entity ->
                 val type = runCatching { ActivityType.valueOf(entity.typeName) }.getOrDefault(ActivityType.OTHER)
+                // Correction manuelle : horaire et distance remplacés, calories
+                // recalculées (règle R5.2 : brut + net, D5 pour le sport).
+                val override = overrides["SESSION|${entity.id}"]
+                val startMillis = override?.startMillis ?: entity.startMillis
+                val endMillis = override?.endMillis ?: entity.endMillis
+                val distanceKm = override?.distanceKm ?: entity.distanceKm
+                val weightKg = profile?.weightKg?.takeIf { it > 0.0 }
+                val bmrHour = (dayResult?.bmrKcal ?: 0.0) / 24.0
+                val (netKcal, brutKcal) = com.nathargo.suivi.domain.results.Consolidation.sessionDisplayKcal(
+                    com.nathargo.suivi.domain.results.Consolidation.SessionInfo(
+                        startMillis = startMillis,
+                        endMillis = endMillis,
+                        type = type,
+                        steps = entity.steps,
+                        distanceKm = distanceKm,
+                        activeKcal = entity.activeKcal,
+                        totalKcal = entity.totalKcal,
+                        origin = entity.dataOrigin,
+                        avgSpeedKmh = entity.avgSpeedKmh.takeIf { override == null } ?: 0.0,
+                    ),
+                    weightKg,
+                    bmrHour,
+                )
                 val value = when (metric) {
                     StatMetric.STEPS -> entity.steps.toDouble()
-                    StatMetric.DISTANCE_KM -> entity.distanceKm
-                    StatMetric.CALORIES_ACTIVE_NET, StatMetric.CALORIES_ACTIVE_GROSS -> entity.activeKcal
+                    StatMetric.DISTANCE_KM -> distanceKm
+                    StatMetric.CALORIES_ACTIVE_NET -> netKcal
+                    StatMetric.CALORIES_ACTIVE_GROSS, StatMetric.CALORIES_TOTAL ->
+                        brutKcal.takeIf { it > 0.0 } ?: netKcal
                     else -> if (entity.totalKcal > 0.0) entity.totalKcal else entity.activeKcal
                 }
                 SessionRow(
                     sessionId = entity.id,
                     label = entity.title.takeIf { it.isNotBlank() } ?: type.label,
                     type = type,
-                    startMillis = entity.startMillis,
-                    timeRangeText = timeText(entity.startMillis, entity.endMillis),
+                    startMillis = startMillis,
+                    timeRangeText = timeText(startMillis, endMillis),
                     valueText = formatValue(value, metric) + " " + metric.unitLabel,
                     steps = entity.steps,
                     avgSpeedKmh = entity.avgSpeedKmh,
                     origin = entity.dataOrigin,
+                    endMillis = endMillis,
+                    distanceKm = distanceKm,
+                    kcalNet = netKcal,
+                    kcalGross = brutKcal,
+                    overrideUid = "SESSION|${entity.id}",
+                    edited = override != null,
                 )
             }
             // Du plus récent au plus ancien sur la journée.
@@ -562,6 +658,7 @@ class DetailViewModel @Inject constructor(
         dayResult: DailyResult?,
         profile: Profile?,
         sessions: List<ActivitySessionEntity>,
+        overrides: Map<String, com.nathargo.suivi.data.db.ActivityOverrideEntity>,
     ): List<DayLap> {
         val stepTimed = timeline?.stepSpans.orEmpty().map {
             TimedValue(it.startMillis, it.endMillis, it.value, it.dataOrigin)
@@ -573,15 +670,21 @@ class DetailViewModel @Inject constructor(
         val weightKg = profile?.weightKg?.takeIf { it > 0.0 }
         val bmrPerHour = (dayResult?.bmrKcal ?: 0.0) / 24.0
         return StepLaps.usefulLaps(stepTimed, distanceTimed).map { lap ->
-            val measured = lap.distanceKm > 0.0
+            // Correction manuelle : horaire et distance remplacés, kcal
+            // recalculées (brut et net) par la formule.
+            val override = overrides["LAP|${lap.startMillis}|${lap.endMillis}"]
+            val startMillis = override?.startMillis ?: lap.startMillis
+            val endMillis = override?.endMillis ?: lap.endMillis
+            val measured = override != null || lap.distanceKm > 0.0
             val distanceKm = when {
+                override != null -> override.distanceKm
                 measured -> lap.distanceKm
                 heightCm != null -> StepMetrics.distanceKm(lap.steps, heightCm)
                 else -> 0.0
             }
-            val durationMinutes = (lap.endMillis - lap.startMillis).coerceAtLeast(0L) / 60_000.0
-            val netKcal = if (weightKg != null && durationMinutes > 0.0) {
-                WalkingCalories.netLap(
+            val durationMinutes = (endMillis - startMillis).coerceAtLeast(0L) / 60_000.0
+            val totals = if (weightKg != null && durationMinutes > 0.0) {
+                WalkingCalories.lapTotals(
                     steps = lap.steps,
                     distanceKm = distanceKm,
                     durationMinutes = durationMinutes,
@@ -589,18 +692,21 @@ class DetailViewModel @Inject constructor(
                     bmrPerHour = bmrPerHour,
                 )
             } else {
-                0.0
+                WalkingCalories.Totals(0.0, 0.0)
             }
             val covering = coveringSession(lap.startMillis, lap.endMillis, sessions)
             DayLap(
-                startMillis = lap.startMillis,
-                endMillis = lap.endMillis,
+                startMillis = startMillis,
+                endMillis = endMillis,
                 steps = lap.steps,
                 origin = lap.origin,
                 distanceKm = distanceKm,
                 distanceMeasured = measured,
-                netKcal = netKcal,
+                netKcal = totals.netKcal,
+                grossKcal = totals.grossKcal,
                 linkedSessionId = covering?.id,
+                overrideUid = "LAP|${lap.startMillis}|${lap.endMillis}",
+                edited = override != null,
             )
         }
     }
