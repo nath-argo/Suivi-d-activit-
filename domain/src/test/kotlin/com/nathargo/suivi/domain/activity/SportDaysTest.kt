@@ -9,7 +9,7 @@ class SportDaysTest {
     private val monday = LocalDate.of(2026, 12, 7)
 
     @Test
-    fun `marche et randonnee exclues du comptage`() {
+    fun `marche exclue, randonnee comptee comme sport`() {
         val count = SportDays.count(
             listOf(
                 SportDays.SessionDay(monday, ActivityType.WALKING),
@@ -17,7 +17,7 @@ class SportDaysTest {
                 SportDays.SessionDay(monday.plusDays(2), ActivityType.WALKING),
             ),
         )
-        assertEquals(0, count)
+        assertEquals(1, count)
     }
 
     @Test

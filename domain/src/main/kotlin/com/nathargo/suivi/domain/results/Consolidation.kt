@@ -56,7 +56,7 @@ object Consolidation {
      * conservée dans ±20 % du recalcul MET, sinon remplacée par le recalcul.
      * Sans profil (poids inconnu), la valeur source est gardée telle quelle.
      */
-    private fun effectiveSessionKcal(session: SessionInfo, weightKg: Double?, bmrPerHour: Double): Double {
+    fun effectiveSessionKcal(session: SessionInfo, weightKg: Double?, bmrPerHour: Double): Double {
         if (!session.type.isSport || weightKg == null || weightKg <= 0.0) return session.activeKcal
         val recalculated = com.nathargo.suivi.domain.calories.SportCalories.netKcal(
             type = session.type,

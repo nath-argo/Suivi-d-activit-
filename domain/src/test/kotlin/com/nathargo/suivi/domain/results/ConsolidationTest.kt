@@ -62,8 +62,8 @@ class ConsolidationTest {
             ),
         )
         assertEquals(10000, result.steps)
-        assertEquals(5000, result.walkingSteps)
-        assertEquals(1, result.sportSessions)
+        assertEquals(4500, result.walkingSteps)
+        assertEquals(2, result.sportSessions)
     }
 
     @Test

@@ -4,8 +4,8 @@ import java.time.LocalDate
 
 /**
  * Jours de sport pratiqués dans la semaine (lundi → dimanche) : on compte les
- * jours ayant au moins une session d'un type sportif, la marche et la
- * randonnée étant exclues (demande utilisateur, hors D4 marche quotidienne).
+ * jours ayant au moins une session d'un type sportif, la marche quotidienne
+ * seule étant exclue (la randonnée compte comme sport — demande utilisateur).
  */
 object SportDays {
 
