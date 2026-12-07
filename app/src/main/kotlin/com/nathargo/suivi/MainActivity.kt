@@ -257,7 +257,7 @@ private fun AppDrawer(
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(16.dp),
         )
-        DrawerEntry("Activités", currentRoute == Destinations.HOME, onClose)
+        DrawerEntry("Activités", currentRoute == Destinations.HOME) { onNavigate(Destinations.HOME) }
         DrawerEntry("Synchro", currentRoute == Destinations.SYNC) { onNavigate(Destinations.SYNC) }
         DrawerEntry(
             "Sources",
