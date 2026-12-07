@@ -52,7 +52,6 @@ object AppModule {
     fun provideDatabase(@ApplicationContext context: Context): SuiviDatabase =
         Room.databaseBuilder(context, SuiviDatabase::class.java, "suivi.db")
             .addMigrations(MIGRATION_2_3)
-            .fallbackToDestructiveMigration()
             .build()
 
     @Provides
