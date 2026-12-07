@@ -386,13 +386,21 @@ class DetailViewModel @Inject constructor(
             StatMetric.DISTANCE_KM -> toTimed(timeline?.distanceSpans.orEmpty())
             else -> toTimed(calorieSpans)
         }
-        var slots = Timeline.timeBuckets(hourlyRecords, date, zone, slotMinutes = 30)
+        // Calories : les sources publient souvent des plages de plusieurs heures
+        // (Google Fit : 00:00 → 05:00 en un seul enregistrement) — sans
+        // répartition, toute la matinée se concentrait sur la barre de 00:00.
+        // Les créneaux couverts reçoivent leur part au prorata du temps.
+        val caloriesMetric = metric == StatMetric.CALORIES_TOTAL ||
+            metric == StatMetric.CALORIES_ACTIVE_NET || metric == StatMetric.CALORIES_ACTIVE_GROSS
+        var slots = if (caloriesMetric) {
+            Timeline.timeBucketsDistributed(hourlyRecords, date, zone, slotMinutes = 30)
+        } else {
+            Timeline.timeBuckets(hourlyRecords, date, zone, slotMinutes = 30)
+        }
 
         // Calories : BMR lissé par demi-heure (1/48 du jour par créneau écoulé)
         // ajouté aux barres quand les enregistrements publiés sont des calories
         // actives (ou absents) — le graphique reflète alors le total tuile.
-        val caloriesMetric = metric == StatMetric.CALORIES_TOTAL ||
-            metric == StatMetric.CALORIES_ACTIVE_NET || metric == StatMetric.CALORIES_ACTIVE_GROSS
         val activeSpansOnly = timeline?.totalCalorieSpans.isNullOrEmpty()
         val bmrAdded = caloriesMetric && activeSpansOnly && (dayResult?.bmrKcal ?: 0.0) > 0.0
         if (bmrAdded) {
