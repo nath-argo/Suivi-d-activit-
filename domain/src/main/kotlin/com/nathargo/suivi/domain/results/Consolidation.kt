@@ -44,11 +44,42 @@ object Consolidation {
         val activeKcal: Double,
         val totalKcal: Double,
         val origin: String,
+        val avgSpeedKmh: Double = 0.0,
     ) {
         val durationMinutes: Long get() = (endMillis - startMillis).coerceAtLeast(0L) / 60000
     }
 
-    fun consolidate(day: ImportedDay?, sessions: List<SessionInfo>): DailyResult {
+    /**
+     * Calories effectives d'une session sportive (D5/D7) : la valeur source est
+     * conservée dans ±20 % du recalcul MET, sinon remplacée par le recalcul.
+     * Sans profil (poids inconnu), la valeur source est gardée telle quelle.
+     */
+    private fun effectiveSessionKcal(session: SessionInfo, weightKg: Double?, bmrPerHour: Double): Double {
+        if (!session.type.isSport || weightKg == null || weightKg <= 0.0) return session.activeKcal
+        val recalculated = com.nathargo.suivi.domain.calories.SportCalories.netKcal(
+            type = session.type,
+            speedKmh = if (session.avgSpeedKmh > 0.0) session.avgSpeedKmh
+            else if (session.distanceKm > 0.0 && session.durationMinutes > 0) {
+                session.distanceKm / (session.durationMinutes / 60.0)
+            } else {
+                0.0
+            },
+            weightKg = weightKg,
+            bmrPerHour = bmrPerHour,
+            durationMinutes = session.durationMinutes,
+        )
+        return com.nathargo.suivi.domain.calories.SportCalories.adoptSourceOrRecalculated(
+            session.activeKcal,
+            recalculated,
+        )
+    }
+
+    fun consolidate(
+        day: ImportedDay?,
+        sessions: List<SessionInfo>,
+        weightKg: Double? = null,
+        bmrPerHour: Double = 0.0,
+    ): DailyResult {
         val sportSessions = sessions.filter { it.type.isSport }
 
         val importedSteps = day?.steps ?: 0
@@ -60,7 +91,17 @@ object Consolidation {
 
         val importedNet = day?.netKcal ?: 0.0
         val importedGross = day?.grossKcal ?: 0.0
-        val netKcal = if (importedNet > 0.0) importedNet else sessions.sumOf { it.activeKcal }
+        val netKcal = if (importedNet > 0.0) {
+            importedNet
+        } else {
+            sessions.sumOf { session ->
+                if (session.type.isSport) {
+                    effectiveSessionKcal(session, weightKg, bmrPerHour)
+                } else {
+                    session.activeKcal
+                }
+            }
+        }
         val grossKcal = if (importedGross > 0.0) {
             importedGross
         } else {
@@ -81,7 +122,7 @@ object Consolidation {
             grossKcal = grossKcal,
             bmrKcal = day?.bmrKcal ?: 0.0,
             sportSessions = sportSessions.size,
-            sportKcal = sportSessions.sumOf { it.activeKcal },
+            sportKcal = sportSessions.sumOf { session -> effectiveSessionKcal(session, weightKg, bmrPerHour) },
             sportMinutes = sportSessions.sumOf { it.durationMinutes },
             provenances = provenances,
             hasData = day != null || sessions.isNotEmpty(),
