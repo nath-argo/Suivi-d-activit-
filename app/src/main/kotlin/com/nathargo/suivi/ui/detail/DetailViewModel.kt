@@ -77,10 +77,6 @@ data class DayLap(
     /** Vrai si la distance vient des enregistrements mesurés (non estimée). */
     val distanceMeasured: Boolean,
     val netKcal: Double,
-    /** Nom de l'activité recouvrant le lap (sinon marche quotidienne). */
-    val label: String = "Marche",
-    /** Séance Santé Connect liée au lap, pour ouvrir son détail au clic. */
-    val linkedSessionId: String? = null,
 )
 
 /** Contenu spécifique à la vue Jour : barres horaires + laps + sessions. */
@@ -459,36 +455,11 @@ class DetailViewModel @Inject constructor(
             else -> null
         }
 
-        // Les laps (donnée brute nettoyée, source de référence unique) sont
-        // rattachés à l'activité qui les recouvre : un lap réalisé pendant une
-        // séance Santé Connect porte son nom et ouvre son détail au clic.
-        val laps = buildDayLaps(timeline, dayResult, profile).map { lap ->
-            val lapDuration = (lap.endMillis - lap.startMillis).coerceAtLeast(1L)
-            val best = sessions
-                .map { entity ->
-                    val overlap = minOf(entity.endMillis, lap.endMillis) -
-                        maxOf(entity.startMillis, lap.startMillis)
-                    entity to overlap
-                }
-                .filter { (_, overlap) -> overlap > 0 && overlap * 2 >= lapDuration }
-                .maxByOrNull { (_, overlap) -> overlap }
-            if (best != null) {
-                val (entity, _) = best
-                val type = runCatching { ActivityType.valueOf(entity.typeName) }
-                    .getOrDefault(ActivityType.OTHER)
-                lap.copy(
-                    label = entity.title.takeIf { it.isNotBlank() } ?: type.label,
-                    linkedSessionId = entity.id,
-                )
-            } else {
-                lap
-            }
-        }
+        val laps = buildDayLaps(timeline, dayResult, profile)
 
         val sessionRows = sessions
             .filter { entity ->
                 when (metric) {
-                    StatMetric.STEPS -> entity.steps > 0
                     StatMetric.DISTANCE_KM -> entity.distanceKm > 0.0
                     StatMetric.CALORIES_TOTAL,
                     StatMetric.CALORIES_ACTIVE_NET,
@@ -500,7 +471,6 @@ class DetailViewModel @Inject constructor(
             .map { entity ->
                 val type = runCatching { ActivityType.valueOf(entity.typeName) }.getOrDefault(ActivityType.OTHER)
                 val value = when (metric) {
-                    StatMetric.STEPS -> entity.steps.toDouble()
                     StatMetric.DISTANCE_KM -> entity.distanceKm
                     StatMetric.CALORIES_ACTIVE_NET, StatMetric.CALORIES_ACTIVE_GROSS -> entity.activeKcal
                     else -> if (entity.totalKcal > 0.0) entity.totalKcal else entity.activeKcal

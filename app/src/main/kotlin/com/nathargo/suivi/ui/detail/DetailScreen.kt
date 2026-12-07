@@ -517,73 +517,106 @@ private fun DaySourcesCard(
     onOpenActivity: (String) -> Unit,
 ) {
     val dayDetail = state.dayDetail ?: return
-    val isSteps = state.metric == StatMetric.STEPS
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Détail de la journée", style = MaterialTheme.typography.titleMedium)
-            // Total journalier en tête de liste, avant les activités.
-            Text(
-                "Total journalier : " + formatValue(state.total, state.metric) + " " + state.metric.unitLabel,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
 
-            // Une ligne par activité : heure début–fin et la valeur seule.
-            // Les autres valeurs (pas, distance, vitesse, kcal) sont visibles
-            // uniquement dans le détail de l'activité, au clic.
-            dayDetail.sessions.forEachIndexed { index, session ->
-                if (index > 0) {
+            when (state.metric) {
+                StatMetric.STEPS -> {
+                    if (dayDetail.laps.isEmpty()) {
+                        Text(
+                            "Aucun laps de pas connu pour ce jour (comptage continu du téléphone " +
+                                "ou donnée indisponible).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    dayDetail.laps.forEachIndexed { index, lap ->
+                        if (index > 0) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        }
+                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                            Text(
+                                formatTimeRange(lap.startMillis, lap.endMillis),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                buildString {
+                                    append("%,d pas".format(Locale.FRANCE, lap.steps))
+                                    if (lap.distanceKm > 0.0) {
+                                        append(" · %.2f km".format(Locale.FRANCE, lap.distanceKm))
+                                        if (!lap.distanceMeasured) append(" (est.)")
+                                    }
+                                    if (lap.netKcal > 0.0) {
+                                        append(" · %.0f kcal nettes".format(Locale.FRANCE, lap.netKcal))
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (dayDetail.laps.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        Text(
+                            "kcal nettes = MET (vitesse réelle du lap) × poids × durée − BMR ; " +
+                                "distance mesurée sinon estimée (foulée 0,413 × taille).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                else -> {
+                    dayDetail.sessions.forEachIndexed { index, session ->
+                        if (index > 0) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        }
+                        SessionLine(
+                            label = session.label,
+                            detail = session.timeRangeText + " · " + session.valueText,
+                            highlight = session.type.isSport,
+                            clickable = session.sessionId != null,
+                            onClick = { session.sessionId?.let(onOpenActivity) },
+                        )
+                    }
+                    dayDetail.phoneWalkText?.let {
+                        if (dayDetail.sessions.isNotEmpty()) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        }
+                        SessionLine(
+                            label = "Marche quotidienne",
+                            detail = it,
+                            highlight = false,
+                            clickable = false,
+                            onClick = {},
+                        )
+                    }
+                    if (dayDetail.sessions.isEmpty() && dayDetail.phoneWalkText == null &&
+                        (state.metric == StatMetric.STEPS && dayDetail.laps.isEmpty())
+                    ) {
+                        Text(
+                            "Aucune donnée détaillée pour ce jour.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (state.metric == StatMetric.DISTANCE_KM) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        Text(
+                            "Distance mesurée quand la source la fournit, sinon estimée " +
+                                "(foulée 0,413 × taille) pour la marche du quotidien.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                }
-                SessionLine(
-                    label = session.label,
-                    detail = session.timeRangeText + " · " + session.valueText,
-                    highlight = session.type.isSport,
-                    clickable = session.sessionId != null,
-                    onClick = { session.sessionId?.let(onOpenActivity) },
-                )
-            }
-            if (isSteps) {
-                dayDetail.laps.forEachIndexed { index, lap ->
-                    if (index > 0 || dayDetail.sessions.isNotEmpty()) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                    }
-                    SessionLine(
-                        label = lap.label,
-                        detail = formatTimeRange(lap.startMillis, lap.endMillis) + " · " +
-                            "%,d pas".format(Locale.FRANCE, lap.steps),
-                        highlight = false,
-                        clickable = lap.linkedSessionId != null,
-                        onClick = { lap.linkedSessionId?.let(onOpenActivity) },
+                    Text(
+                        "Total du jour : " + formatValue(state.total, state.metric) + " " + state.metric.unitLabel,
+                        style = MaterialTheme.typography.titleSmall,
                     )
                 }
-            }
-            if (!isSteps) {
-                dayDetail.phoneWalkText?.let {
-                    if (dayDetail.sessions.isNotEmpty()) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                    }
-                    SessionLine(
-                        label = "Marche quotidienne",
-                        detail = it,
-                        highlight = false,
-                        clickable = false,
-                        onClick = {},
-                    )
-                }
-            }
-            val emptyList = if (isSteps) {
-                dayDetail.sessions.isEmpty() && dayDetail.laps.isEmpty()
-            } else {
-                dayDetail.sessions.isEmpty() && dayDetail.phoneWalkText == null
-            }
-            if (emptyList) {
-                Text(
-                    "Aucune donnée détaillée pour ce jour.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }
