@@ -1,60 +1,35 @@
-# Suivi d'activité — APK V0.2.6 (Activités, synchro auto, détail dynamique)
+# Suivi d'activité — APK V0.2.7 (release minifiée)
 
-APK construit depuis la branche [`livrable-1`](https://github.com/nath-argo/Suivi-d-activit-/tree/livrable-1) (PR #1).
-
-## Contenu V0.2.6b — APK allégé (0.2.6-v0, versionCode 9) — À INSTALLER EN PRIORITÉ
-
-1. Télécharger [Suivi-V0.2.6-release.apk](https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V0.2.6-release.apk) — **3,9 Mo** (au lieu de 67 Mo)
-2. L'ouvrir sur le téléphone — s'installe par-dessus les versions 0.2.x (même signature, données conservées)
-
-- **Règle l'erreur « problème lors de l'analyse du package » / blocage Play Protect** : l'APK debug de 67 Mo dépassait les limites du scan ; la version release est minifiée (R8) et 17× plus légère.
-- **Écran Sources aligné sur Santé Connect** : totaux **par journée** (minuit local), calculés par l'API d'agrégation de Santé Connect (même fusion des enregistrements qui se chevauchent que l'app Santé Connect) — flèches ←/→ pour changer de jour, « Revenir à aujourd'hui ».
-
-## Contenu V0.2.6 (0.2.6-v0, versionCode 9) — version debug lourde
-
-
-1. Télécharger [Suivi-V0.2.6-debug.apk](https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V0.2.6-debug.apk)
-2. L'ouvrir sur le téléphone (Android 9 / API 28 minimum) — s'installe par-dessus (versionCode 9)
-
-- **Barres des graphes réparées** (cause trouvée : animation jamais exécutée → barres de hauteur nulle ; supprimée, barres dessinées directement).
-- **Échelles étiquetées avec graduations** : axe vertical 0 → max (5 graduations, grille pointillée), axe horaire 0h → 24h sur la vue jour.
-- **Import Santé Connect prioritaire** : l'agrégat importé (source de référence) gagne aussi aujourd'hui ; purge des anciennes lignes doublées ; synchro périodique 15 min.
-- **Calories sportives par MET (D5)** : table MET par type/vitesse, kcal nettes, règle ±20 % source/recalculé — le total tuile reflète la consolidation.
-- **Lignes d'activités de l'accueil cliquables** vers la fiche activité ; repli « journée » quand la granularité horaire manque.
+APK **release** (R8 minifié, signé clé debug) construit depuis la branche [`livrable-1`](https://github.com/nath-argo/Suivi-d-activit-/tree/livrable-1) (PR #1).
 
 ## Installation
 
-1. Télécharger [Suivi-V0.2.3-debug.apk](https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V0.2.3-debug.apk)
-2. L'ouvrir sur le téléphone (Android 9 / API 28 minimum) — s'installe par-dessus (versionCode 6)
+1. Télécharger [Suivi-V0.2.7-release.apk](https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V0.2.7-release.apk)
+2. L'ouvrir sur le téléphone (Android 9 / API 28 minimum) — s'installe par-dessus la V0.2.6 (même signature, versionCode 10)
+3. Vérifier l'empreinte SHA-256 : [SHA256SUMS](https://github.com/nath-argo/Suivi-d-activit-/blob/apk/v0-poc/SHA256SUMS)
 
-## Contenu V0.2.3 (0.2.3-v0)
+Taille : ~4,0 Mo (au lieu de 67 Mo en debug non minifié — règle « problème lors de l'analyse du package »).
 
-- **Accueil renommé « Activités »** : 4 tuiles Material You — Calories (détail BMR +
-  activité), Pas, Distance, et **jours de sport dans la semaine** (lun→dim, hors
-  marche et randonnée).
-- **Synchronisation automatique Health Connect** au démarrage (60 jours d'agrégats +
-  sessions), idempotente sans doublon ; bouton synchro + historique de synchro en
-  haut à gauche de l'écran Activités.
-- **Historique de synchro** filtrable : par type (pas, activité…), par journée, par
-  source (applications écrivant dans Health Connect), provenance conservée sur
-  chaque ligne.
-- **Détail dynamique style Google Fit** pour Pas / Distance / Calories :
-  chips Jour / Semaine / Mois / 3 mois / 6 mois / Année, flèches précédent/suivant,
-  sélecteur de date, **drill-down au clic** (barre de semaine → jour, barre d'année →
-  mois), **vue calendrier du mois**, totaux par journée / par mois sous les
-  graphiques.
-- **Vue Jour par demi-heure** (48 créneaux) + sources conservées sous le graphique :
-  laps de pas utiles, sessions avec horaires début-fin, ligne marche du téléphone ;
-  clic sur une session (hors marche) → **détail d'activité complet** (type Google
-  Health : horaires, durée, distance, calories, pas, vitesse moyenne, source).
-- **Menu latéral** (3 barres en haut à droite) : navigation + Réglages (Paramètres
-  Health Connect, Sports suivis (bientôt), **Historique des déplacements (V1)**).
-- **Architecture 2 couches de données** : couche import (Health Connect → Room) et
-  couche résultat (consolidation pure, règles C1–C5) ; 89 tests unitaires domaine verts.
+## Contenu V0.2.7 (0.2.7-v0)
 
-SHA-256 : `13988eb5a2bc55a858b8a6a40bbf5cdf3fd620632f1ac0268e72f6dc4d5cb50f`
+- **Graphes réparés (cause racine)** : le canevas des barres était mesuré avec une
+  hauteur de 0 pixel (Modifier.weight sans fillMaxHeight) depuis V0.2.2. Barres
+  visibles, échelle 5 graduations, grille pointillée, diagnostic logcat.
+- **BMR corrigé** : si la masse grasse est renseignée → Katch-McArdle
+  (84,4 kg / 15 % MG / 191 cm / 25 ans ⇒ ≈ 1919 kcal/jour, lissé sur 24 h).
+  Repli : valeur Santé Connect, sinon Mifflin-St Jeor.
+- **Données corporelles refaites** : affichage compact de la dernière mesure,
+  bouton **+** pour ajouter une mesure avec **date et heure modifiables**,
+  historique éditable/supprimable, **graphique d'évolution du poids** (type
+  Basic-Fit). Chaque mesure est stockée dans l'app **et écrite dans Santé
+  Connect** (poids, taille, masse grasse, masse osseuse — types officiels,
+  provenance conservée). Muscle % et eau % restent locaux.
+- **UI** : noir true AMOLED en mode sombre, accents Material You, tuiles d'accueil
+  épurées (valeur + unité), date du jour en tête d'accueil.
+- Bouton « Importer la dernière mesure de Santé Connect » (pré-remplit une mesure
+  à valider) + demande de permissions d'écriture dédiée.
 
 ## Versions précédentes
 
-- [Suivi-V0.2.2-debug.apk](https://github.com/nath-argo/Suivi-d-activit-/raw/apk/v0-poc/Suivi-V0.2.2-debug.apk)
-  — SHA-256 `c0cd1c00c47a55d2e56a3b6927339d025860746903b6e5500bef406a4b639233`
+Supprimées de cette branche (une seule version de référence conservée) ;
+l'historique complet reste dans les commits.
