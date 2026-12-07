@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nathargo.suivi.domain.activity.Terrain
 import com.nathargo.suivi.ui.detail.originLabel
 import java.time.Instant
 import java.time.ZoneId
@@ -91,6 +92,31 @@ fun ActivityDetailScreen(
                         MetricRow("Allure", "%d'%02d\" /km".format(Locale.FRANCE, minutes, seconds))
                     }
                 }
+            }
+        }
+
+        if (state.showTerrainCards) {
+            item {
+                LineChartCard(
+                    title = "Vitesse",
+                    series = state.speedSeries,
+                    unitLabel = "km/h",
+                    valueText = "Moy. %.1f · Max %.1f km/h".format(
+                        Locale.FRANCE,
+                        state.speedAvgKmh,
+                        state.speedMaxKmh,
+                    ),
+                )
+            }
+            item {
+                LineChartCard(
+                    title = "Dénivelé",
+                    series = Terrain.usefulSlices(state.elevationSlices),
+                    unitLabel = "m (D+ par tranche)",
+                    valueText = "D+ : %.0f m".format(Locale.FRANCE, state.elevationGainM),
+                    emptyText = "Aucune donnée de dénivelé pour cette session " +
+                        "(altitude continue indisponible — SDK Santé Connect 1.1.0).",
+                )
             }
         }
 

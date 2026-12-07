@@ -10,6 +10,7 @@ import androidx.health.connect.client.records.BodyFatRecord
 import androidx.health.connect.client.records.BoneMassRecord
 import androidx.health.connect.client.records.BodyTemperatureRecord
 import androidx.health.connect.client.records.DistanceRecord
+import androidx.health.connect.client.records.ElevationGainedRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.metadata.DataOrigin
@@ -31,6 +32,7 @@ import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.nathargo.suivi.domain.history.DailyStats
 import com.nathargo.suivi.domain.history.StatsProvenance
+import com.nathargo.suivi.domain.history.TimedValue
 import com.nathargo.suivi.domain.results.SourceHierarchy
 import com.nathargo.suivi.log.SuiviLog
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -71,6 +73,7 @@ class HealthConnectRepository @Inject constructor(
         HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
         HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
         HealthPermission.getReadPermission(SpeedRecord::class),
+        HealthPermission.getReadPermission(ElevationGainedRecord::class),
         HealthPermission.getReadPermission(HeartRateRecord::class),
         HealthPermission.getReadPermission(RespiratoryRateRecord::class),
         HealthPermission.getReadPermission(BloodGlucoseRecord::class),
@@ -664,6 +667,52 @@ class HealthConnectRepository @Inject constructor(
         SuiviLog.i(TAG, "test fusion D8 : $probe")
         return probe
     }
+
+    /**
+     * Échantillons de vitesse (km/h) sur une fenêtre, aplatis depuis les
+     * SpeedRecord (chaque enregistrement porte une liste d'échantillons
+     * horodatés) — profil de vitesse d'une session.
+     */
+    suspend fun readSpeedSeries(from: Instant, to: Instant): List<TimedValue> =
+        runCatching {
+            val filter = TimeRangeFilter.between(from, to)
+            val records = HealthConnectClient.getOrCreate(context)
+                .readRecords(ReadRecordsRequest(SpeedRecord::class, timeRangeFilter = filter))
+                .records
+            records.flatMap { record ->
+                record.samples.map { sample ->
+                    TimedValue(
+                        startMillis = sample.time.toEpochMilli(),
+                        endMillis = sample.time.toEpochMilli(),
+                        value = sample.speed.inKilometersPerHour,
+                        origin = record.metadata.dataOrigin.packageName,
+                    )
+                }
+            }.sortedBy { it.startMillis }
+        }.onFailure { SuiviLog.w(TAG, "lecture vitesse impossible : ${it.message}") }
+            .getOrDefault(emptyList())
+
+    /**
+     * Tranches de dénivelé positif (m) sur une fenêtre (ElevationGainedRecord).
+     * Limite SDK 1.1.0 : pas de profil d'altitude continu — le D+ seulement.
+     */
+    suspend fun readElevationSlices(from: Instant, to: Instant): List<TimedValue> =
+        runCatching {
+            val filter = TimeRangeFilter.between(from, to)
+            HealthConnectClient.getOrCreate(context)
+                .readRecords(ReadRecordsRequest(ElevationGainedRecord::class, timeRangeFilter = filter))
+                .records
+                .map { record ->
+                    TimedValue(
+                        startMillis = record.startTime.toEpochMilli(),
+                        endMillis = record.endTime.toEpochMilli(),
+                        value = record.elevation.inMeters,
+                        origin = record.metadata.dataOrigin.packageName,
+                    )
+                }
+                .sortedBy { it.startMillis }
+        }.onFailure { SuiviLog.w(TAG, "lecture dénivelé impossible : ${it.message}") }
+            .getOrDefault(emptyList())
 
     private companion object {
         const val TAG = "HealthConnect"
