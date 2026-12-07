@@ -289,6 +289,11 @@ class HealthConnectRepository @Inject constructor(
     /**
      * Enregistrements bruts d'une journée (pour les barres horaires et les laps
      * de pas de la vue Jour). Chaque type est lu indépendamment, jamais fatal.
+     *
+     * Pagination complète obligatoire : readRecords ne retourne qu'une page
+     * (triée par heure croissante). Sans pagination, les types publiés en petits
+     * enregistrements nombreux (calories actives de Google Fit) s'arrêtaient en
+     * début de journée — le graphe calories ne montrait que 0 h → 6 h environ.
      */
     suspend fun readDayTimeline(date: LocalDate): DayTimeline {
         val client = HealthConnectClient.getOrCreate(context)
@@ -300,16 +305,31 @@ class HealthConnectRepository @Inject constructor(
             endTimeOf: (T) -> java.time.Instant,
             valueOf: (T) -> Double,
         ): List<SpanRaw> = runCatching {
-            client.readRecords(ReadRecordsRequest(recordClass, timeRangeFilter = filter))
-                .records
-                .map { record ->
-                    SpanRaw(
+            val result = mutableListOf<SpanRaw>()
+            var token: String? = null
+            var pages = 0
+            do {
+                val response = client.readRecords(
+                    ReadRecordsRequest(recordClass, timeRangeFilter = filter, pageToken = token),
+                )
+                response.records.forEach { record ->
+                    result += SpanRaw(
                         startMillis = startTimeOf(record).toEpochMilli(),
                         endMillis = endTimeOf(record).toEpochMilli(),
                         value = valueOf(record),
                         dataOrigin = record.metadata.dataOrigin.packageName,
                     )
                 }
+                token = response.pageToken
+                pages += 1
+            } while (token != null && pages < 100)
+            val lastEnd = result.maxOfOrNull { Instant.ofEpochMilli(it.endMillis).atZone(ZoneId.systemDefault()) }
+            val lastEndText = lastEnd?.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) ?: "—"
+            SuiviLog.i(
+                TAG,
+                "timeline $date ${recordClass.simpleName} : ${result.size} enregistrements ($pages pages), dernière donnée : $lastEndText",
+            )
+            result
         }.onFailure {
             SuiviLog.w(TAG, "lecture timeline $date (${recordClass.simpleName}) impossible : ${it.message}")
         }.getOrDefault(emptyList())
