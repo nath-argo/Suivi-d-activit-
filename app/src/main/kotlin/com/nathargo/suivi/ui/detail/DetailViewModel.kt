@@ -208,10 +208,20 @@ class DetailViewModel @Inject constructor(
         timeline: HealthConnectRepository.DayTimeline?,
         profile: Profile?,
     ): DetailUiState {
-        val buckets = if (nav.period == Period.YEAR) {
+        val allBuckets = if (nav.period == Period.YEAR) {
             monthlyBuckets(results, nav.anchor)
         } else {
             dailyBuckets(results, nav.period, nav.anchor)
+        }
+        // Mois courant : les jours postérieurs à aujourd'hui n'ont aucune donnée
+        // possible — ils ne sont ni dessinés ni listés (comme Google Fit).
+        val todayDate = LocalDate.now()
+        val currentMonth = nav.period == Period.MONTH &&
+            nav.anchor.year == todayDate.year && nav.anchor.month == todayDate.month
+        val buckets = if (currentMonth) {
+            allBuckets.filter { !it.anchorDate.isAfter(todayDate) }
+        } else {
+            allBuckets
         }
         val range = nav.period.range(nav.anchor)
         val dayFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
