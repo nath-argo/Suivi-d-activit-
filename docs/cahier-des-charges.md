@@ -357,6 +357,25 @@ Retour utilisateur sur V1.20 :
   de fusion de valeurs ; l'import reste idempotent, le journal de synchro
   conserve tout le brut.
 
+### V1.22 (à venir) — révision des formules marche + musculation, et récap des jours précédents
+
+- **Révision des formules de calories (marche, musculation)** : mise en accord
+  avec l'utilisateur avant tout codage. Données de référence : homme 25 ans,
+  191 cm, 84,4 kg, 15 % de masse grasse (BMR Katch-McArdle ≈ 1 920 kcal/j,
+  80 kcal/h). Constat : les séances de marche importées affichent les
+  **valeurs de la source** (ex. 121 brut / 64 net pour 3,04 km en 58 min)
+  alors que le recalcul app donne ≈ 228 brut / 151 net (MET 2,8 à
+  3,1 km/h) — décider : recalculer les séances de marche comme les laps
+  (source conservée à titre indicatif dans la fiche). Musculation : MET
+  actuel 4,5 fixe (compendium) — à revoir ensemble (durée effective vs
+  durée de séance, séries/repos).
+- **Récap à 0 pour les jours précédents** : la ligne « Marche du quotidien,
+  hors séances » (vue Jour, entre le graphique et les lignes d'activités)
+  et le BMR du jour affichent 0 pour les jours passés — la consolidation
+  walking (laps/recap, D10) n'est calculée que pour le jour courant.
+  À faire : calculer les totaux de marche du quotidien pour tous les jours
+  historisés, pas seulement aujourd'hui.
+
 ### Rappel des reports antérieurs (déjà consignés)
 
 - Test de fusion des pas (D8) : en attente du retour appareil →
