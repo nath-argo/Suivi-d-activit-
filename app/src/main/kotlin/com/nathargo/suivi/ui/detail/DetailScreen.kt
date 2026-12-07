@@ -165,17 +165,13 @@ fun DetailScreen(
                                         anchorDate = state.anchor,
                                     )
                                 },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(180.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 timeAxis = true,
                             )
                         } else {
                             BarChart(
                                 buckets = state.buckets,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(180.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 onBarClick = { index ->
                                     viewModel.openDrillDown(state.buckets[index].anchorDate)
                                 },

@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -24,19 +26,25 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nathargo.suivi.domain.history.StatsAggregation
+import com.nathargo.suivi.log.SuiviLog
 import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
 
 /**
- * Graphique en barres du détail (style Google Fit / Google Health, volontairement
- * simple et robuste) : barres pleines dessinées directement à leur hauteur, sans
- * animation (une animation bloquée laissait le graphe vide — bug V0.2.4/V0.2.5).
+ * Graphique en barres du détail (style Google Fit / Google Health).
  *
- * Échelle étiquetée avec graduations : axe vertical 0 → max (5 graduations
- * étiquetées, grille pointillée aux niveaux), axe horizontal gradué ([timeAxis]
- * = heures 0h → 24h sur la vue journalière, [labels] = une étiquette par barre).
- * Barres cliquables ([onBarClick]) pour le drill-down.
+ * Correctif décisif (bug « aucune barre ne s'affiche », V0.2.2 → V0.2.6) : dans
+ * une Row, un Canvas Compose mesuré avec Modifier.weight seul garde une hauteur
+ * de 0 pixel (un Canvas n'hérite pas de la hauteur du parent) — le canevas était
+ * donc invisible sur tous les appareils. Le canevas porte désormais
+ * Modifier.fillMaxHeight et la hauteur est fixée ici (CHART_HEIGHT).
+ *
+ * Échelle étiquetée avec graduations : axe vertical 0 → max (5 graduations,
+ * grille pointillée), graduations sur l'axe horizontal (timeAxis = 0h → 24h
+ * sur la vue journalière, labels = une étiquette par barre). Barres cliquables
+ * (onBarClick) pour le drill-down. Barres dessinées directement, sans animation
+ * ni ligne de moyenne.
  */
 @Composable
 fun BarChart(
@@ -47,13 +55,22 @@ fun BarChart(
     labels: Boolean = false,
     timeAxis: Boolean = false,
 ) {
-    val averageColor = MaterialTheme.colorScheme.error
-    val emptyColor = MaterialTheme.colorScheme.surfaceVariant
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val tickColor = MaterialTheme.colorScheme.outline
+    val emptyColor = MaterialTheme.colorScheme.surfaceVariant
 
     val rawMax = buckets.maxOfOrNull { it.value } ?: 0.0
     val scaleMax = niceCeil(rawMax)
+
+    if (buckets.isNotEmpty()) {
+        SideEffect {
+            SuiviLog.i(
+                "BarChart",
+                "affichage : ${buckets.size} barres, max=${axisText(rawMax)}, " +
+                    "échelle=${axisText(scaleMax)}, barres>0=${buckets.count { it.value > 0.0 }}",
+            )
+        }
+    }
 
     val clickModifier = if (onBarClick != null && buckets.isNotEmpty()) {
         Modifier.pointerInput(buckets) {
@@ -67,115 +84,118 @@ fun BarChart(
         Modifier
     }
 
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Column(
-            modifier = Modifier
-                .width(34.dp)
-                .fillMaxHeight(),
-            verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = Alignment.End,
-        ) {
-            listOf(1.0, 0.75, 0.5, 0.25, 0.0).forEach { fraction ->
-                Text(
-                    axisText(scaleMax * fraction),
-                    fontSize = 8.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.End,
-                )
-            }
-        }
-        Canvas(modifier = Modifier.weight(1f).then(clickModifier)) {
-            if (buckets.isEmpty()) return@Canvas
-            val count = buckets.size
-            val gap = 2.dp.toPx()
-            val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(1f)
-            val baselineY = size.height
-            val chartHeight = size.height * 0.95f
-
-            // Grille pointillée aux niveaux de l'échelle (max, 3/4, 1/2, 1/4).
-            listOf(1.0f, 0.75f, 0.5f, 0.25f).forEach { fraction ->
-                val y = baselineY - chartHeight * fraction
-                drawLine(
-                    gridColor,
-                    Offset(0f, y),
-                    Offset(size.width, y),
-                    1.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
-                )
-            }
-            // Graduations de l'axe vertical (petits traits à gauche du canevas).
-            listOf(1.0f, 0.75f, 0.5f, 0.25f, 0.0f).forEach { fraction ->
-                val y = baselineY - chartHeight * fraction
-                drawLine(tickColor, Offset(0f, y), Offset(6.dp.toPx(), y), 1.dp.toPx())
-            }
-            // Graduations de l'axe horaire (petits traits vers le bas, 0h → 24h).
-            if (timeAxis) {
-                listOf(0f, 0.25f, 0.5f, 0.75f, 1.0f).forEach { fraction ->
-                    val x = size.width * fraction
-                    drawLine(tickColor, Offset(x, baselineY), Offset(x, baselineY - 6.dp.toPx()), 1.dp.toPx())
-                }
-            }
-
-            buckets.forEachIndexed { index, bucket ->
-                if (bucket.value <= 0.0) return@forEachIndexed
-                val barHeight = (bucket.value / scaleMax * chartHeight).toFloat().coerceAtLeast(2f)
-                drawRoundRect(
-                    color = if (bucket.hasData) barColor else emptyColor,
-                    topLeft = Offset(x = index * (barWidth + gap), y = baselineY - barHeight),
-                    size = Size(barWidth, barHeight),
-                    cornerRadius = CornerRadius(2.dp.toPx()),
-                )
-            }
-
-            val average = buckets.sumOf { it.value } / count
-            if (average > 0.0) {
-                val averageY = baselineY - (average / scaleMax * chartHeight).toFloat()
-                drawLine(
-                    color = averageColor,
-                    start = Offset(0f, averageY),
-                    end = Offset(size.width, averageY),
-                    strokeWidth = 2.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
-                )
-            }
-        }
-    }
-
-    // Axe horaire (vue journalière, créneaux demi-heure) : graduations 0h → 24h
-    // alignées sous le canevas (colonne d'échelle 34 dp + espacement 4 dp).
-    if (timeAxis && buckets.isNotEmpty()) {
+    Column(modifier = modifier) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 38.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .height(CHART_HEIGHT),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            listOf("0h", "6h", "12h", "18h", "24h").forEach { hourLabel ->
-                Text(
-                    hourLabel,
-                    fontSize = 8.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Column(
+                modifier = Modifier
+                    .width(34.dp)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End,
+            ) {
+                listOf(1.0, 0.75, 0.5, 0.25, 0.0).forEach { fraction ->
+                    Text(
+                        axisText(scaleMax * fraction),
+                        fontSize = 8.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                    )
+                }
+            }
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .then(clickModifier),
+            ) {
+                if (buckets.isEmpty()) return@Canvas
+                val count = buckets.size
+                val gap = 2.dp.toPx()
+                val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(1f)
+                val baselineY = size.height
+                val chartHeight = size.height * 0.95f
+
+                listOf(1.0f, 0.75f, 0.5f, 0.25f).forEach { fraction ->
+                    val y = baselineY - chartHeight * fraction
+                    drawLine(
+                        gridColor,
+                        Offset(0f, y),
+                        Offset(size.width, y),
+                        1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
+                    )
+                }
+                listOf(1.0f, 0.75f, 0.5f, 0.25f, 0.0f).forEach { fraction ->
+                    val y = baselineY - chartHeight * fraction
+                    drawLine(tickColor, Offset(0f, y), Offset(6.dp.toPx(), y), 1.dp.toPx())
+                }
+                if (timeAxis) {
+                    listOf(0f, 0.25f, 0.5f, 0.75f, 1.0f).forEach { fraction ->
+                        val x = size.width * fraction
+                        drawLine(
+                            tickColor,
+                            Offset(x, baselineY),
+                            Offset(x, baselineY - 6.dp.toPx()),
+                            1.dp.toPx(),
+                        )
+                    }
+                }
+
+                buckets.forEachIndexed { index, bucket ->
+                    if (bucket.value <= 0.0) return@forEachIndexed
+                    val barHeight = (bucket.value / scaleMax * chartHeight).toFloat().coerceAtLeast(2f)
+                    drawRoundRect(
+                        color = if (bucket.hasData) barColor else emptyColor,
+                        topLeft = Offset(x = index * (barWidth + gap), y = baselineY - barHeight),
+                        size = Size(barWidth, barHeight),
+                        cornerRadius = CornerRadius(2.dp.toPx()),
+                    )
+                }
             }
         }
-    }
 
-    if (labels && buckets.isNotEmpty() && buckets.size <= 31) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            buckets.forEach { bucket ->
-                Text(
-                    bucket.label,
-                    fontSize = 8.sp,
-                    maxLines = 1,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        if (timeAxis && buckets.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 38.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                listOf("0h", "6h", "12h", "18h", "24h").forEach { hourLabel ->
+                    Text(
+                        hourLabel,
+                        fontSize = 8.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        if (labels && buckets.isNotEmpty() && buckets.size <= 31) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                buckets.forEach { bucket ->
+                    Text(
+                        bucket.label,
+                        fontSize = 8.sp,
+                        maxLines = 1,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
 }
+
+/** Hauteur du canevas de barres (hors étiquettes d'axe). */
+private val CHART_HEIGHT = 180.dp
 
 /** Arrondi de l'échelle au multiple « rond » supérieur (1, 2, 5 × 10^n). */
 internal fun niceCeil(value: Double): Double {
@@ -196,7 +216,10 @@ internal fun axisText(value: Double): String = when {
     value >= 1_000_000 -> "%.0fM".format(java.util.Locale.FRANCE, value / 1_000_000)
     value >= 1_000 -> {
         val scaled = value / 1_000
-        if (scaled < 10) "%.1fk".format(java.util.Locale.FRANCE, scaled).replace(".0k", "k").replace(",0k", "k")
+        if (scaled < 10) "%.1fk".format(java.util.Locale.FRANCE, scaled).replace(".0k", "k").replace(
+            ",0k",
+            "k",
+        )
         else "%.0fk".format(java.util.Locale.FRANCE, scaled)
     }
     value >= 1 -> "%.0f".format(java.util.Locale.FRANCE, value)
