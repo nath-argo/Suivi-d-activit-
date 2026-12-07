@@ -162,21 +162,21 @@ fun HomeScreen(
             )
         }
 
-        // Tuiles compactes style Health/Fit : double anneau (360° = objectif),
-        // valeur colorée au centre, objectif en retrait sous la valeur ;
+        // Tuiles compactes sur une ligne : icône visible, double anneau
+        // (360° = objectif), valeur colorée au centre, objectif en retrait ;
         // la couleur passe (et un check apparaît) quand l'objectif est atteint.
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = false),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val stats = state.todayResult
             val kcal = stats?.totalKcal ?: 0.0
             val steps = stats?.steps ?: 0
             val distanceKm = stats?.distanceKm ?: 0.0
             IndicatorTile(
-                title = "Énergie dépensée",
+                title = "Énergie",
                 value = "%.0f".format(Locale.FRANCE, kcal),
                 objective = state.objectives.dailyKcal.takeIf { it > 0.0 }
                     ?.let { "/ %.0f".format(Locale.FRANCE, it) },
@@ -188,57 +188,48 @@ fun HomeScreen(
                     Icon(
                         IndicatorIcons.calories,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(20.dp),
                         tint = MaterialTheme.colorScheme.tertiary,
                     )
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false),
+                modifier = Modifier.weight(1f),
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                IndicatorTile(
-                    title = "Nombre de pas",
-                    value = "%,d".format(Locale.FRANCE, steps),
-                    objective = state.objectives.dailySteps.takeIf { it > 0 }
-                        ?.let { "/ %,d".format(Locale.FRANCE, it) },
-                    progress = state.objectives.dailySteps.takeIf { it > 0 }
-                        ?.let { (steps.toFloat() / it).coerceIn(0f, 1f) },
-                    accent = MaterialTheme.colorScheme.primary,
-                    onClick = { onOpenDetail("STEPS") },
-                    icon = {
-                        Icon(
-                            IndicatorIcons.steps,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                IndicatorTile(
-                    title = "Distance parcourue",
-                    value = "%.2f km".format(Locale.FRANCE, distanceKm),
-                    objective = state.objectives.dailyDistanceKm.takeIf { it > 0.0 }
-                        ?.let { "/ %.0f km".format(Locale.FRANCE, it) },
-                    progress = state.objectives.dailyDistanceKm.takeIf { it > 0.0 }
-                        ?.let { (distanceKm / it).toFloat().coerceIn(0f, 1f) },
-                    accent = MaterialTheme.colorScheme.secondary,
-                    onClick = { onOpenDetail("DISTANCE_KM") },
-                    icon = {
-                        DistanceIcon(
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.secondary,
-                        )
-                    },
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-            }
+            IndicatorTile(
+                title = "Pas",
+                value = "%,d".format(Locale.FRANCE, steps),
+                objective = state.objectives.dailySteps.takeIf { it > 0 }
+                    ?.let { "/ %,d".format(Locale.FRANCE, it) },
+                progress = state.objectives.dailySteps.takeIf { it > 0 }
+                    ?.let { (steps.toFloat() / it).coerceIn(0f, 1f) },
+                accent = MaterialTheme.colorScheme.primary,
+                onClick = { onOpenDetail("STEPS") },
+                icon = {
+                    Icon(
+                        IndicatorIcons.steps,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            )
+            IndicatorTile(
+                title = "Distance",
+                value = "%.2f km".format(Locale.FRANCE, distanceKm),
+                objective = state.objectives.dailyDistanceKm.takeIf { it > 0.0 }
+                    ?.let { "/ %.0f km".format(Locale.FRANCE, it) },
+                progress = state.objectives.dailyDistanceKm.takeIf { it > 0.0 }
+                    ?.let { (distanceKm / it).toFloat().coerceIn(0f, 1f) },
+                accent = MaterialTheme.colorScheme.secondary,
+                onClick = { onOpenDetail("DISTANCE_KM") },
+                icon = {
+                    DistanceIcon(
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.secondary,
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            )
         }
 
         SportDaysCard(
@@ -473,36 +464,41 @@ private fun IndicatorTile(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 8.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
-                        .background(accent.copy(alpha = 0.16f), CircleShape),
+                        .size(30.dp)
+                        .background(accent.copy(alpha = 0.18f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) { icon() }
                 Text(
                     title,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
                 )
             }
             ProgressRing(
                 progress = progress,
                 baseColor = accent,
-                modifier = Modifier.size(104.dp),
+                modifier = Modifier.size(88.dp),
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             value,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = valueColor,
                             maxLines = 1,
@@ -512,7 +508,7 @@ private fun IndicatorTile(
                             Icon(
                                 Icons.Filled.Check,
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(14.dp),
                                 tint = valueColor,
                             )
                         }
@@ -522,7 +518,8 @@ private fun IndicatorTile(
                             it,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 14.dp),
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
