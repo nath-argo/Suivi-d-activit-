@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -115,7 +116,11 @@ fun BarChart(
         Modifier
     }
 
-    Column(modifier = modifier) {
+    BoxWithConstraints(modifier = modifier) {
+        // Graduations horaires détaillées : toutes les 2 h si l'écran est
+        // assez large, sinon toutes les 3 h (vue journalière 0 h → 24 h).
+        val tickStepHours = if (maxWidth >= 340.dp) 2 else 3
+        Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -166,8 +171,8 @@ fun BarChart(
                     drawLine(tickColor, Offset(0f, y), Offset(6.dp.toPx(), y), 1.dp.toPx())
                 }
                 if (timeAxis) {
-                    listOf(0f, 0.25f, 0.5f, 0.75f, 1.0f).forEach { fraction ->
-                        val x = size.width * fraction
+                    (0..24 step tickStepHours).forEach { hour ->
+                        val x = size.width * (hour / 24f)
                         drawLine(
                             tickColor,
                             Offset(x, baselineY),
@@ -200,9 +205,9 @@ fun BarChart(
                     .padding(start = 38.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                listOf("0h", "6h", "12h", "18h", "24h").forEach { hourLabel ->
+                (0..24 step tickStepHours).forEach { hour ->
                     Text(
-                        hourLabel,
+                        "${hour}h",
                         fontSize = 8.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -224,6 +229,7 @@ fun BarChart(
                     )
                 }
             }
+        }
         }
     }
 }

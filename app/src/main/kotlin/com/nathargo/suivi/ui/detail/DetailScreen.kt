@@ -185,7 +185,14 @@ fun DetailScreen(
                             label = "chart",
                         ) {
                             if (state.loading) {
-                                LoadingChart(modifier = Modifier.fillMaxWidth())
+                                LoadingChart(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    barCount = if (state.isHourly) {
+                                        48
+                                    } else {
+                                        state.buckets.size.coerceAtLeast(7)
+                                    },
+                                )
                             } else if (state.isHourly) {
                                 val hourly = state.dayDetail?.hourly.orEmpty()
                                 BarChart(
