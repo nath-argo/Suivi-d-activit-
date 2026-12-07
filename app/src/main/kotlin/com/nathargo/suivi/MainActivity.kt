@@ -208,6 +208,7 @@ fun SuiviApp() {
                 composable(Destinations.HOME) {
                     HomeScreen(
                         onOpenDetail = { metric -> navigate(Destinations.detail(metric)) },
+                        onOpenActivity = { sessionId -> navigate(Destinations.activity(sessionId)) },
                         onOpenProfile = { navigate(Destinations.PROFILE) },
                     )
                 }

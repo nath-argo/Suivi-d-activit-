@@ -43,6 +43,7 @@ import java.util.Locale
 @Composable
 fun HomeScreen(
     onOpenDetail: (String) -> Unit,
+    onOpenActivity: (String) -> Unit,
     onOpenProfile: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -163,7 +164,7 @@ fun HomeScreen(
         }
 
         item {
-            TodayActivitiesCard(activities = state.todayActivities)
+            TodayActivitiesCard(activities = state.todayActivities, onOpenActivity = onOpenActivity)
         }
 
         item {
@@ -207,7 +208,10 @@ fun HomeScreen(
  * quotidienne, avec type, horaire début-fin, distance et calories par ligne.
  */
 @Composable
-private fun TodayActivitiesCard(activities: List<TodayActivityRow>) {
+private fun TodayActivitiesCard(
+    activities: List<TodayActivityRow>,
+    onOpenActivity: (String) -> Unit,
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Activités du jour", style = MaterialTheme.typography.titleMedium)
@@ -221,7 +225,18 @@ private fun TodayActivitiesCard(activities: List<TodayActivityRow>) {
                 return@Column
             }
             activities.forEach { activity ->
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (activity.sessionId != null) {
+                                Modifier.clickable { activity.sessionId?.let(onOpenActivity) }
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(
                             activity.label,

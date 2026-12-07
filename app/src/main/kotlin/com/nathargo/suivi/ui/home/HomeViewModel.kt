@@ -62,7 +62,9 @@ data class HomeUiState(
  */
 data class TodayActivityRow(
     val label: String,
+    /** Id de session Health Connect pour ouvrir la fiche d'activité (null = marche). */
     /** « 07:32 → 08:15 » pour une session, « Journée » pour la marche quotidienne. */
+    val sessionId: String?,
     val timeText: String,
     val distanceKm: Double,
     val kcal: Double,
@@ -163,6 +165,7 @@ class HomeViewModel @Inject constructor(
                 val end = Instant.ofEpochMilli(session.endMillis).atZone(zone)
                 TodayActivityRow(
                     label = session.title.takeIf { it.isNotBlank() } ?: type.label,
+                    sessionId = session.id,
                     timeText = "%s → %s".format(
                         Locale.FRANCE,
                         timeFormatter.format(start),
@@ -189,6 +192,7 @@ class HomeViewModel @Inject constructor(
 
         return sessionRows + TodayActivityRow(
             label = "Marche (journée, hors séances)",
+            sessionId = null,
             timeText = "Journée",
             distanceKm = walkingDistanceKm,
             kcal = walkingKcal,

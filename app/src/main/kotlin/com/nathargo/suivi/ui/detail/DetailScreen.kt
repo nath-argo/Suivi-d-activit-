@@ -168,7 +168,6 @@ fun DetailScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(180.dp),
-                                animationKey = chartKey,
                                 timeAxis = true,
                             )
                         } else {
@@ -181,7 +180,6 @@ fun DetailScreen(
                                     viewModel.openDrillDown(state.buckets[index].anchorDate)
                                 },
                                 labels = state.period != Period.YEAR,
-                                animationKey = chartKey,
                             )
                         }
                     }

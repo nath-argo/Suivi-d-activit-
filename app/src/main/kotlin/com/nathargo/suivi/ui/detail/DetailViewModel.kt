@@ -368,12 +368,31 @@ class DetailViewModel @Inject constructor(
             }
         }
 
-        val hourlyNote = if (bmrAdded) {
-            "BMR lissé sur 24 h (1/48 par demi-heure écoulée) + calories d'activité."
-        } else if (caloriesMetric && !activeSpansOnly) {
-            "Répartition des calories totales publiées par les sources."
-        } else {
-            null
+        // Repli : aucun enregistrement horaire pour ce jour mais un total
+        // importé existe (agrégat journalier sans granularité horaire) →
+        // une seule barre « journée », le graphe reflète toujours les données.
+        var hourlyNoteText: String? = null
+        if (slots.none { it.hasData }) {
+            val dayTotal = dayResult?.let { metric.valueOf(it) } ?: 0.0
+            if (dayTotal > 0.0) {
+                slots = listOf(
+                    Timeline.SlotBucket(
+                        slot = 0,
+                        startMinuteOfDay = 0,
+                        value = dayTotal,
+                        hasData = true,
+                    ),
+                )
+                hourlyNoteText = "Granularité horaire indisponible pour ce jour : " +
+                    "total journalier affiché (agrégat importé, source de référence)."
+            }
+        }
+
+        val hourlyNote = when {
+            bmrAdded -> "BMR lissé sur 24 h (1/48 par demi-heure écoulée) + calories d'activité."
+            hourlyNoteText != null -> hourlyNoteText
+            caloriesMetric && !activeSpansOnly -> "Répartition des calories totales publiées par les sources."
+            else -> null
         }
 
         val laps = StepLaps.usefulLaps(toTimed(timeline?.stepSpans.orEmpty()))
